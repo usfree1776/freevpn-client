@@ -56,6 +56,7 @@ dependencies:
     path: plugins/prism_ui
   setup:
     path: plugins/setup
+  device_info_plus: ^13.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

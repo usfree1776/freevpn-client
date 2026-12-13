@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
 import 'battery_prompt.dart';
+import 'device_reporter.dart';
 import 'traffic_reporter.dart';
 
 const freeVpnProxyGroup = 'PROXY';
@@ -84,8 +85,10 @@ class FreeVpnController extends Notifier<FreeVpnState>
     with WidgetsBindingObserver {
   final FreeVpnBackendClient _client = FreeVpnBackendClient();
   final FreeVpnTrafficReporter _reporter = FreeVpnTrafficReporter();
+  final FreeVpnDeviceReporter _deviceReporter = FreeVpnDeviceReporter();
   Timer? _configTimer;
   Timer? _trafficTimer;
+  Timer? _deviceTimer;
   FreeVpnClientConfig? _pendingConfig;
   bool _initialized = false;
   bool _syncing = false;
@@ -98,8 +101,10 @@ class FreeVpnController extends Notifier<FreeVpnState>
       WidgetsBinding.instance.removeObserver(this);
       _configTimer?.cancel();
       _trafficTimer?.cancel();
+      _deviceTimer?.cancel();
     });
     ref.listen(isStartProvider, (previous, next) {
+      unawaited(reportDeviceNow());
       if (next) {
         _startTrafficTimer();
       } else {
@@ -165,7 +170,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     );
     _startConfigTimer();
     unawaited(refreshMe());
-    unawaited(syncConfig());
+    unawaited(syncConfig().whenComplete(_startDeviceHeartbeat));
   }
 
   void _startConfigTimer() {
@@ -181,6 +186,24 @@ class FreeVpnController extends Notifier<FreeVpnState>
     _trafficTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(reportTrafficNow());
     });
+  }
+
+  void _startDeviceHeartbeat() {
+    if (!state.isLoggedIn) {
+      return;
+    }
+    _deviceTimer?.cancel();
+    unawaited(reportDeviceNow());
+    _deviceTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      unawaited(reportDeviceNow());
+    });
+  }
+
+  Future<void> reportDeviceNow() async {
+    if (!state.isLoggedIn) {
+      return;
+    }
+    await _deviceReporter.report(_client);
   }
 
   Future<void> _waitForInit() async {
@@ -223,6 +246,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
       );
       _startConfigTimer();
       await syncConfig(force: true);
+      _startDeviceHeartbeat();
     } on FreeVpnApiException catch (e) {
       state = state.copyWith(
         busy: false,
@@ -348,6 +372,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         hasPendingConfig: false,
         clearMessage: true,
       );
+      unawaited(reportDeviceNow());
       return true;
     } catch (_) {
       return false;
@@ -369,6 +394,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     if (e.isUnauthorized) {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
+      _deviceTimer?.cancel();
       state = state.copyWith(
         status: FreeVpnAuthStatus.loggedOut,
         message: '登录已过期，请重新登录',
@@ -377,6 +403,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     } else if (e.isForbidden) {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
+      _deviceTimer?.cancel();
       state = state.copyWith(
         status: FreeVpnAuthStatus.disabled,
         message: '账号已被禁用，请联系管理员',
@@ -630,6 +657,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     } finally {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
+      _deviceTimer?.cancel();
       _pendingConfig = null;
       _reporter.reset();
       await _client.logout();

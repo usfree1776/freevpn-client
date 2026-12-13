@@ -390,6 +390,16 @@ class FreeVpnBackendClient {
     }
   }
 
+  Future<bool> reportDevice(Map<String, Object?> device) async {
+    try {
+      await _requestJson('POST', '/api/client/device/report', body: device);
+      return true;
+    } on FreeVpnApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return false;
+      rethrow;
+    }
+  }
+
   /// Fetch config with ETag caching; 304 keeps the applied profile.
   Future<FreeVpnConfigResult> fetchConfig({bool force = false}) async {
     final prefs = await _prefs;
