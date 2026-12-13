@@ -190,6 +190,7 @@ class FreeVpnClientConfig {
     required this.nodeCount,
     required this.clashConfigYaml,
     this.traffic = const FreeVpnTrafficTotals(),
+    this.apiEndpoints = const [],
   });
 
   final int configVersion;
@@ -207,6 +208,11 @@ class FreeVpnClientConfig {
 
   final FreeVpnTrafficTotals traffic;
 
+  /// Console-managed API endpoints, primary first, https only.
+  /// Empty when the backend sent none; the client then keeps the
+  /// previously persisted list (see FreeVpnBackendClient).
+  final List<String> apiEndpoints;
+
   bool get isPremium => tier == FreeVpnTier.premium;
   bool get showAds => ads.isNotEmpty;
 
@@ -223,6 +229,7 @@ class FreeVpnClientConfig {
       nodeCount: _asInt(json['node_count']),
       clashConfigYaml: _asString(json['clash_config_yaml']),
       traffic: FreeVpnTrafficTotals.fromJson(_asMap(json['traffic'])),
+      apiEndpoints: validatedApiEndpoints(json['api_endpoints']),
     );
   }
 
@@ -278,7 +285,7 @@ class FreeVpnBackendClient {
     String baseUrl = freeVpnApiBaseUrl,
     List<String>? endpoints,
   }) : _dio = dio ?? _createDio(),
-       _endpoints = _normalizeEndpoints(
+       _bootstrapEndpoints = _normalizeEndpoints(
          endpoints ??
              [
                baseUrl,
@@ -288,11 +295,53 @@ class FreeVpnBackendClient {
        );
 
   final Dio _dio;
-  final List<String> _endpoints;
-  int _activeEndpoint = 0;
 
-  /// Endpoint that last answered; tried first for the rest of the session.
-  String get activeEndpoint => _endpoints[_activeEndpoint];
+  /// Baked-in primary plus dart-define backups: bootstrap fallback,
+  /// tried after the console-managed list.
+  final List<String> _bootstrapEndpoints;
+
+  /// Console-managed endpoints persisted from the last config fetch.
+  List<String> _consoleEndpoints = const [];
+  Future<void>? _consoleEndpointsLoad;
+
+  /// Endpoint that last answered this session; tried first.
+  String? _lastWorkingEndpoint;
+
+  String get activeEndpoint =>
+      _lastWorkingEndpoint ??
+      (_consoleEndpoints.isNotEmpty
+          ? _consoleEndpoints.first
+          : _bootstrapEndpoints.first);
+
+  /// Console-managed endpoints currently in effect (may be empty
+  /// until the persisted list has loaded or a config fetch lands).
+  List<String> get consoleEndpoints => List.unmodifiable(_consoleEndpoints);
+
+  /// Resolution order: last working endpoint, then the persisted
+  /// console list in order, then the baked-in bootstrap endpoints.
+  List<String> get _resolvedEndpoints {
+    final seen = <String>{};
+    return [
+      ?_lastWorkingEndpoint,
+      ..._consoleEndpoints,
+      ..._bootstrapEndpoints,
+    ].where(seen.add).toList();
+  }
+
+  Future<void> _ensureConsoleEndpointsLoaded() {
+    return _consoleEndpointsLoad ??= () async {
+      try {
+        final prefs = await _prefs;
+        final stored = prefs.getStringList(_apiEndpointsKey);
+        _consoleEndpoints = validatedApiEndpoints(stored);
+        if (stored != null && stored.isNotEmpty && _consoleEndpoints.isEmpty) {
+          await prefs.remove(_apiEndpointsKey);
+        }
+      } catch (_) {
+        _consoleEndpoints = const [];
+      }
+    }();
+  }
 
   static List<String> _normalizeEndpoints(List<String> raw) {
     final seen = <String>{};
@@ -311,6 +360,10 @@ class FreeVpnBackendClient {
   static const _guestKey = 'freevpn.is_guest';
   static const _etagKey = 'freevpn.config_etag';
   static const _metaKey = 'freevpn.config_meta';
+
+  /// Survives logout/account switch on purpose: an admin rotation
+  /// must still apply to the next login.
+  static const _apiEndpointsKey = 'freevpn.api_endpoints';
 
   /// API traffic goes DIRECT, never through the VPN core.
   static Dio _createDio() {
@@ -480,6 +533,15 @@ class FreeVpnBackendClient {
       return const FreeVpnConfigResult(notModified: true);
     }
     final config = FreeVpnClientConfig.fromJson(_asMap(response.data));
+    // An absent/empty/all-invalid list keeps the persisted one, so a
+    // bad console edit cannot strand clients on a dead primary.
+    if (config.apiEndpoints.isNotEmpty) {
+      _consoleEndpoints = config.apiEndpoints;
+      _consoleEndpointsLoad ??= Future<void>.value();
+      try {
+        await prefs.setStringList(_apiEndpointsKey, config.apiEndpoints);
+      } catch (_) {}
+    }
     final newEtag = response.headers.value('etag');
     if (newEtag != null && newEtag.isNotEmpty) {
       await prefs.setString(_etagKey, newEtag);
@@ -536,18 +598,16 @@ class FreeVpnBackendClient {
       }
       allHeaders['Authorization'] = 'Bearer $value';
     }
-    // Try the last working endpoint first, then the rest in order.
+    await _ensureConsoleEndpointsLoaded();
     // Only an unreachable endpoint (no response, or a gateway error)
     // falls through to the next one; a real answer such as 401/403/429
     // is returned as-is and never retried elsewhere.
-    final order = [
-      for (var i = 0; i < _endpoints.length; i++)
-        (_activeEndpoint + i) % _endpoints.length,
-    ];
-    for (final index in order) {
+    final endpoints = _resolvedEndpoints;
+    for (var i = 0; i < endpoints.length; i++) {
+      final endpoint = endpoints[i];
       try {
         final response = await _dio.request<Object?>(
-          '${_endpoints[index]}$path',
+          '$endpoint$path',
           data: body,
           options: Options(
             method: method,
@@ -558,16 +618,16 @@ class FreeVpnBackendClient {
                 (status < 400 || (allowNotModified && status == 304)),
           ),
         );
-        _activeEndpoint = index;
+        _lastWorkingEndpoint = endpoint;
         return response;
       } on DioException catch (e) {
         final status = e.response?.statusCode;
-        if (status != null) {
-          _activeEndpoint = index;
-        }
         final unreachable =
             status == null || status == 502 || status == 503 || status == 504;
-        if (unreachable && index != order.last) {
+        if (!unreachable) {
+          _lastWorkingEndpoint = endpoint;
+        }
+        if (unreachable && i != endpoints.length - 1) {
           continue;
         }
         throw FreeVpnApiException(
@@ -589,6 +649,33 @@ class FreeVpnBackendClient {
     }
     return null;
   }
+}
+
+/// Valid console endpoints from untrusted JSON or persisted data:
+/// https base URLs only, deduped in order, anything else dropped.
+List<String> validatedApiEndpoints(Object? value) {
+  if (value is! List) return const [];
+  final seen = <String>{};
+  final result = <String>[];
+  for (final entry in value) {
+    if (entry is! String) continue;
+    final trimmed = entry.trim();
+    if (trimmed.isEmpty || trimmed.contains(RegExp(r'\s'))) continue;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      continue;
+    }
+    final endpoint = uri.toString().replaceAll(RegExp(r'/+$'), '');
+    if (seen.add(endpoint)) {
+      result.add(endpoint);
+    }
+  }
+  return result;
 }
 
 Map<String, Object?> _asMap(Object? value) {
