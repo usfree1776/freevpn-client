@@ -30,6 +30,7 @@ class FreeVpnState {
     this.unreportedUp = 0,
     this.unreportedDown = 0,
     this.isGuest = false,
+    this.usingCachedConfig = false,
   });
 
   final FreeVpnAuthStatus status;
@@ -43,6 +44,9 @@ class FreeVpnState {
   final int unreportedUp;
   final int unreportedDown;
   final bool isGuest;
+
+  /// Backend unreachable; home/connect run on the cached profile.
+  final bool usingCachedConfig;
 
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
@@ -61,6 +65,7 @@ class FreeVpnState {
     int? unreportedUp,
     int? unreportedDown,
     bool? isGuest,
+    bool? usingCachedConfig,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -74,6 +79,7 @@ class FreeVpnState {
       unreportedUp: unreportedUp ?? this.unreportedUp,
       unreportedDown: unreportedDown ?? this.unreportedDown,
       isGuest: isGuest ?? this.isGuest,
+      usingCachedConfig: usingCachedConfig ?? this.usingCachedConfig,
     );
   }
 }
@@ -243,6 +249,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         busy: false,
         hasPendingConfig: false,
         isGuest: guest,
+        usingCachedConfig: false,
       );
       _startConfigTimer();
       await syncConfig(force: true);
@@ -274,7 +281,11 @@ class FreeVpnController extends Notifier<FreeVpnState>
         isGuest: state.isGuest || user.isGuest,
       );
     } on FreeVpnApiException catch (e) {
-      await _handleAuthError(e);
+      if (e.isOfflineFailure) {
+        _enterOfflineCacheMode();
+      } else {
+        await _handleAuthError(e);
+      }
     } catch (_) {}
   }
 
@@ -305,6 +316,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     try {
       final result = await _client.fetchConfig(force: force);
       if (result.notModified) {
+        state = state.copyWith(usingCachedConfig: false, clearMessage: true);
         final pending = _pendingConfig;
         if (pending != null &&
             (applyIfConnected || !ref.read(isStartProvider))) {
@@ -322,6 +334,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         config: config,
         traffic: config.traffic,
         clearMessage: true,
+        usingCachedConfig: false,
       );
       if (ref.read(isStartProvider) && !applyIfConnected) {
         _pendingConfig = config;
@@ -341,7 +354,18 @@ class FreeVpnController extends Notifier<FreeVpnState>
             allowGuestRetry: false,
           );
         }
+        // Re-mint failed (backend went away): keep the cached profile
+        // usable instead of kicking the user back to the login page.
+        if (await _enterOfflineCacheModeAfterInit()) {
+          return false;
+        }
         await _handleAuthError(e, allowReguest: false);
+        return false;
+      }
+      if (e.isOfflineFailure) {
+        if (!await _enterOfflineCacheModeAfterInit()) {
+          state = state.copyWith(message: '服务器暂时连不上，请检查网络后重试');
+        }
         return false;
       }
       await _handleAuthError(e, allowReguest: false);
@@ -362,7 +386,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
     _reguesting = true;
     try {
-      final user = await _client.guest();
+      final user = await _client.guest(keepCache: true);
       _pendingConfig = null;
       state = state.copyWith(
         status: FreeVpnAuthStatus.loggedIn,
@@ -381,6 +405,28 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
   }
 
+  bool get _hasCachedConfig => state.config != null || _freeVpnProfile != null;
+
+  /// Stay logged in on the cached profile; returns false when there is
+  /// no cache to fall back on (first-ever use still needs the backend).
+  bool _enterOfflineCacheMode() {
+    if (!state.isLoggedIn || !_hasCachedConfig) {
+      return false;
+    }
+    state = state.copyWith(usingCachedConfig: true, clearMessage: true);
+    return true;
+  }
+
+  /// At launch the profile list may not be loaded yet when the first
+  /// sync fails; wait for it before deciding there is no cache.
+  Future<bool> _enterOfflineCacheModeAfterInit() async {
+    if (_enterOfflineCacheMode()) {
+      return true;
+    }
+    await _waitForInit();
+    return _enterOfflineCacheMode();
+  }
+
   Future<void> _handleAuthError(
     FreeVpnApiException e, {
     bool allowReguest = true,
@@ -390,23 +436,30 @@ class FreeVpnController extends Notifier<FreeVpnState>
         unawaited(syncConfig(force: true));
         return;
       }
+      if (await _enterOfflineCacheModeAfterInit()) {
+        return;
+      }
     }
     if (e.isUnauthorized) {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
       _deviceTimer?.cancel();
+      await _client.clearToken();
       state = state.copyWith(
         status: FreeVpnAuthStatus.loggedOut,
         message: '登录已过期，请重新登录',
+        usingCachedConfig: false,
       );
       await _stopCore();
     } else if (e.isForbidden) {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
       _deviceTimer?.cancel();
+      await _client.clearToken();
       state = state.copyWith(
         status: FreeVpnAuthStatus.disabled,
         message: '账号已被禁用，请联系管理员',
+        usingCachedConfig: false,
       );
       await _stopCore();
     }
@@ -495,6 +548,10 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
     state = state.copyWith(busy: true, clearMessage: true);
     try {
+      // Profiles must be loaded before judging whether a cached
+      // profile exists; sync failure alone never blocks connecting
+      // with cached nodes.
+      await _waitForInit();
       await syncConfig();
       if (!state.isLoggedIn) {
         return;
@@ -503,7 +560,6 @@ class FreeVpnController extends Notifier<FreeVpnState>
         state = state.copyWith(message: '还没有可用配置，请检查网络后重试');
         return;
       }
-      await _waitForInit();
       await _ensureSelection();
       final started = await ref
           .read(setupActionProvider.notifier)
@@ -511,6 +567,9 @@ class FreeVpnController extends Notifier<FreeVpnState>
       if (!started) {
         state = state.copyWith(message: '连接失败，请重试');
         return;
+      }
+      if (state.usingCachedConfig) {
+        state = state.copyWith(clearMessage: true);
       }
       _reporter.observe(ref.read(totalTrafficProvider));
       _startTrafficTimer();

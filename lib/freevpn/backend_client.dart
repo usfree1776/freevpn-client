@@ -11,6 +11,19 @@ const freeVpnApiBaseUrl = String.fromEnvironment(
   defaultValue: 'https://64-118-150-115.sslip.io:9443',
 );
 
+/// Extra endpoints via dart-define, comma-separated, tried in order.
+const _freeVpnApiBackupEnv = String.fromEnvironment(
+  'FREEVPN_API_BACKUP_BASE_URLS',
+);
+
+/// Backup API endpoints, tried in order when the primary is unreachable.
+/// Fill in real backup domains here when they exist; empty slots are
+/// skipped, so an unfilled backup never slows a request down.
+const freeVpnApiBackupBaseUrls = <String>[
+  // 'https://backup1.example.com:9443',
+  // 'https://backup2.example.com:9443',
+];
+
 /// Placeholder product name until the brand is decided.
 const freeVpnAppName = 'FreeVPN';
 
@@ -247,15 +260,51 @@ class FreeVpnApiException implements Exception {
   /// Account disabled by an admin: show a notice, do not retry.
   bool get isForbidden => statusCode == 403;
 
+  /// No response at all: DNS/connect/TLS failure or timeout.
+  bool get isNetworkError => statusCode == null;
+
+  bool get isServerError => (statusCode ?? 0) >= 500;
+
+  /// Backend unreachable or broken; cached config may be used instead.
+  bool get isOfflineFailure => isNetworkError || isServerError;
+
   @override
   String toString() => 'FreeVpnApiException($statusCode): $message';
 }
 
 class FreeVpnBackendClient {
-  FreeVpnBackendClient({Dio? dio, String baseUrl = freeVpnApiBaseUrl})
-    : _dio = dio ?? _createDio(baseUrl);
+  FreeVpnBackendClient({
+    Dio? dio,
+    String baseUrl = freeVpnApiBaseUrl,
+    List<String>? endpoints,
+  }) : _dio = dio ?? _createDio(),
+       _endpoints = _normalizeEndpoints(
+         endpoints ??
+             [
+               baseUrl,
+               ..._freeVpnApiBackupEnv.split(','),
+               ...freeVpnApiBackupBaseUrls,
+             ],
+       );
 
   final Dio _dio;
+  final List<String> _endpoints;
+  int _activeEndpoint = 0;
+
+  /// Endpoint that last answered; tried first for the rest of the session.
+  String get activeEndpoint => _endpoints[_activeEndpoint];
+
+  static List<String> _normalizeEndpoints(List<String> raw) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final entry in raw) {
+      final endpoint = entry.trim().replaceAll(RegExp(r'/+$'), '');
+      if (endpoint.isNotEmpty && seen.add(endpoint)) {
+        result.add(endpoint);
+      }
+    }
+    return result.isEmpty ? const [freeVpnApiBaseUrl] : result;
+  }
 
   static const _tokenKey = 'freevpn.token';
   static const _emailKey = 'freevpn.email';
@@ -264,12 +313,12 @@ class FreeVpnBackendClient {
   static const _metaKey = 'freevpn.config_meta';
 
   /// API traffic goes DIRECT, never through the VPN core.
-  static Dio _createDio(String baseUrl) {
+  static Dio _createDio() {
     final dio = Dio(
       BaseOptions(
-        baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 8),
+        sendTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 8),
         headers: {'User-Agent': '$freeVpnAppName/1.0'},
       ),
     );
@@ -316,14 +365,22 @@ class FreeVpnBackendClient {
   }
 
   /// One-tap guest account: no typing, token persisted like a login.
-  Future<FreeVpnUser> guest() async {
+  /// [keepCache] is for silently re-minting a dead guest token: the
+  /// cached config stays usable if the next fetch fails.
+  Future<FreeVpnUser> guest({bool keepCache = false}) async {
     final data = await _requestJson(
       'POST',
       '/api/client/guest',
       authenticated: false,
     );
     final user = FreeVpnUser.fromJson(_asMap(data['user']));
-    return _persistAuth(data, email: user.email, guest: true, user: user);
+    return _persistAuth(
+      data,
+      email: user.email,
+      guest: true,
+      user: user,
+      keepCache: keepCache,
+    );
   }
 
   Future<FreeVpnUser> _persistAuth(
@@ -331,6 +388,7 @@ class FreeVpnBackendClient {
     required String email,
     required bool guest,
     FreeVpnUser? user,
+    bool keepCache = false,
   }) async {
     final newToken = _asString(data['token']);
     if (newToken.isEmpty) {
@@ -340,11 +398,19 @@ class FreeVpnBackendClient {
     await prefs.setString(_tokenKey, newToken);
     await prefs.setString(_emailKey, email);
     await prefs.setBool(_guestKey, guest);
-    // A different account must not reuse the previous account's ETag,
-    // or it could get a 304 for a config it never received.
-    await prefs.remove(_etagKey);
-    await prefs.remove(_metaKey);
+    if (!keepCache) {
+      // A different account must not reuse the previous account's ETag,
+      // or it could get a 304 for a config it never received.
+      await prefs.remove(_etagKey);
+      await prefs.remove(_metaKey);
+    }
     return user ?? FreeVpnUser.fromJson(_asMap(data['user']));
+  }
+
+  /// Drop only the token; cached profile/meta survive for offline use
+  /// and for the next login.
+  Future<void> clearToken() async {
+    await (await _prefs).remove(_tokenKey);
   }
 
   Future<void> logout() async {
@@ -470,34 +536,50 @@ class FreeVpnBackendClient {
       }
       allHeaders['Authorization'] = 'Bearer $value';
     }
-    try {
-      return await _dio.request<Object?>(
-        path,
-        data: body,
-        options: Options(
-          method: method,
-          headers: allHeaders,
-          responseType: ResponseType.json,
-          validateStatus: (status) =>
-              status != null &&
-              (status < 400 || (allowNotModified && status == 304)),
-        ),
-      );
-    } on DioException catch (e) {
-      final status = e.response?.statusCode;
-      if (status == 401) {
-        // Dead token: drop it so the UI falls back to login instead of
-        // retrying forever.
-        await (await _prefs).remove(_tokenKey);
+    // Try the last working endpoint first, then the rest in order.
+    // Only an unreachable endpoint (no response, or a gateway error)
+    // falls through to the next one; a real answer such as 401/403/429
+    // is returned as-is and never retried elsewhere.
+    final order = [
+      for (var i = 0; i < _endpoints.length; i++)
+        (_activeEndpoint + i) % _endpoints.length,
+    ];
+    for (final index in order) {
+      try {
+        final response = await _dio.request<Object?>(
+          '${_endpoints[index]}$path',
+          data: body,
+          options: Options(
+            method: method,
+            headers: allHeaders,
+            responseType: ResponseType.json,
+            validateStatus: (status) =>
+                status != null &&
+                (status < 400 || (allowNotModified && status == 304)),
+          ),
+        );
+        _activeEndpoint = index;
+        return response;
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status != null) {
+          _activeEndpoint = index;
+        }
+        final unreachable =
+            status == null || status == 502 || status == 503 || status == 504;
+        if (unreachable && index != order.last) {
+          continue;
+        }
+        throw FreeVpnApiException(
+          status == 429
+              ? '请求太频繁，请稍后再试'
+              : _errorMessage(e.response?.data) ??
+                    (status == null ? '网络连接失败，请检查网络后重试' : '请求失败（$status）'),
+          statusCode: status,
+        );
       }
-      throw FreeVpnApiException(
-        status == 429
-            ? '请求太频繁，请稍后再试'
-            : _errorMessage(e.response?.data) ??
-                  (status == null ? '网络连接失败，请检查网络后重试' : '请求失败（$status）'),
-        statusCode: status,
-      );
     }
+    throw const FreeVpnApiException('网络连接失败，请检查网络后重试');
   }
 
   static String? _errorMessage(Object? data) {

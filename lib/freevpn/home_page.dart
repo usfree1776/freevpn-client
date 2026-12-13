@@ -59,6 +59,8 @@ class FreeVpnHomePage extends ConsumerWidget {
                   _DelayLine(proxyName: delayName),
                 if (state.hasPendingConfig)
                   const Text('有新配置，将在下次连接时生效', textAlign: TextAlign.center),
+                if (state.usingCachedConfig)
+                  const Text('服务器暂时连不上，已使用本地缓存线路', textAlign: TextAlign.center),
                 if (state.message != null && state.message!.isNotEmpty)
                   Text(state.message!, textAlign: TextAlign.center),
                 FilledButton(
