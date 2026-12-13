@@ -39,9 +39,7 @@ class FreeVpnUser {
     return FreeVpnUser(
       id: _asInt(json['id']),
       email: _asString(json['email']),
-      tier: json['tier'] == 'premium'
-          ? FreeVpnTier.premium
-          : FreeVpnTier.free,
+      tier: json['tier'] == 'premium' ? FreeVpnTier.premium : FreeVpnTier.free,
       premiumUntil: DateTime.tryParse(_asString(json['premium_until'])),
       deviceLimit: _asInt(json['device_limit'], fallback: 3),
     );
@@ -199,9 +197,7 @@ class FreeVpnClientConfig {
   factory FreeVpnClientConfig.fromJson(Map<String, Object?> json) {
     return FreeVpnClientConfig(
       configVersion: _asInt(json['config_version']),
-      tier: json['tier'] == 'premium'
-          ? FreeVpnTier.premium
-          : FreeVpnTier.free,
+      tier: json['tier'] == 'premium' ? FreeVpnTier.premium : FreeVpnTier.free,
       selectionMode: json['selection_mode'] == 'manual'
           ? FreeVpnSelectionMode.manual
           : FreeVpnSelectionMode.auto,
@@ -293,8 +289,7 @@ class FreeVpnBackendClient {
     return value != null && value.isNotEmpty;
   }
 
-  Future<String?> get savedEmail async =>
-      (await _prefs).getString(_emailKey);
+  Future<String?> get savedEmail async => (await _prefs).getString(_emailKey);
 
   Future<FreeVpnUser> register(String email, String password) {
     return _auth('/api/auth/register', email, password);
@@ -360,9 +355,7 @@ class FreeVpnBackendClient {
         body: {'up_delta': upDelta, 'down_delta': downDelta},
       );
       final traffic = _asMap(data['traffic']);
-      return traffic.isEmpty
-          ? null
-          : FreeVpnTrafficTotals.fromJson(traffic);
+      return traffic.isEmpty ? null : FreeVpnTrafficTotals.fromJson(traffic);
     } on FreeVpnApiException catch (e) {
       if (e.statusCode == 404 || e.statusCode == 405) return null;
       rethrow;

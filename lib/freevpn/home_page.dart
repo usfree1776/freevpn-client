@@ -53,18 +53,12 @@ class FreeVpnHomePage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                Text(
-                  running ? '已连接' : '未连接',
-                  textAlign: TextAlign.center,
-                ),
+                Text(running ? '已连接' : '未连接', textAlign: TextAlign.center),
                 Text('当前线路：$currentLine', textAlign: TextAlign.center),
                 if (delayName != null && delayName.isNotEmpty)
                   _DelayLine(proxyName: delayName),
                 if (state.hasPendingConfig)
-                  const Text(
-                    '有新配置，将在下次连接时生效',
-                    textAlign: TextAlign.center,
-                  ),
+                  const Text('有新配置，将在下次连接时生效', textAlign: TextAlign.center),
                 if (state.message != null && state.message!.isNotEmpty)
                   Text(state.message!, textAlign: TextAlign.center),
                 FilledButton(
@@ -75,9 +69,7 @@ class FreeVpnHomePage extends ConsumerWidget {
                               ? controller.disconnect()
                               : controller.connect(),
                         ),
-                  child: Text(
-                    state.busy ? '处理中…' : (running ? '断开连接' : '连接'),
-                  ),
+                  child: Text(state.busy ? '处理中…' : (running ? '断开连接' : '连接')),
                 ),
                 const Text('路由模式'),
                 Row(
@@ -101,9 +93,7 @@ class FreeVpnHomePage extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const Text(
-                  '智能路由：国内网站直连，国外走代理。代理全局：全部流量走代理。',
-                ),
+                const Text('智能路由：国内网站直连，国外走代理。代理全局：全部流量走代理。'),
                 const Text('流量'),
                 Text(
                   '本次连接：上传 ${freeVpnFormatBytes(total.up)}，'

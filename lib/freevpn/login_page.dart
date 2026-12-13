@@ -95,15 +95,9 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
               spacing: 16,
               children: [
                 const Text(freeVpnAppName, textAlign: TextAlign.center),
-                Text(
-                  _register ? '注册账号' : '登录账号',
-                  textAlign: TextAlign.center,
-                ),
+                Text(_register ? '注册账号' : '登录账号', textAlign: TextAlign.center),
                 if (state.status == FreeVpnAuthStatus.disabled)
-                  const Text(
-                    '账号已被禁用，请联系管理员',
-                    textAlign: TextAlign.center,
-                  ),
+                  const Text('账号已被禁用，请联系管理员', textAlign: TextAlign.center),
                 TextField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,

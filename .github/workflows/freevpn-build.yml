@@ -269,13 +269,15 @@ jobs:
             plugins/rust_api/rust
           cache-directories: .dart_tool/hooks_runner
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          architecture: x64
-          cache: false
+      # subosito/flutter-action fails on this runner; clone the pinned
+      # Flutter tag directly instead.
+      - name: Setup Flutter (git clone)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" config --enable-windows-desktop --no-analytics
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" --version
 
       # Upstream installs neither tool: windows-2022 runners ship Inno
       # Setup 6 (package.dart looks in "C:\Program Files (x86)\Inno

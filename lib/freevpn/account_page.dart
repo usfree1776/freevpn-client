@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
+import 'battery_prompt.dart';
 import 'freevpn_controller.dart';
 import 'traffic_reporter.dart';
 
@@ -12,8 +14,7 @@ class FreeVpnAccountPage extends ConsumerStatefulWidget {
   const FreeVpnAccountPage({super.key});
 
   @override
-  ConsumerState<FreeVpnAccountPage> createState() =>
-      _FreeVpnAccountPageState();
+  ConsumerState<FreeVpnAccountPage> createState() => _FreeVpnAccountPageState();
 }
 
 class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
@@ -110,6 +111,16 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                       ? null
                       : () => unawaited(controller.syncConfig(force: true)),
                   child: const Text('刷新配置'),
+                ),
+                TextButton(
+                  onPressed: () => unawaited(
+                    showFreeVpnBatteryGuide(
+                      onRequest: () => ref
+                          .read(batteryOptimizationIgnoredProvider.notifier)
+                          .request(),
+                    ),
+                  ),
+                  child: const Text('后台运行设置（防杀）'),
                 ),
                 TextButton(
                   onPressed: state.busy

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
+import 'battery_prompt.dart';
 import 'traffic_reporter.dart';
 
 const freeVpnProxyGroup = 'PROXY';
@@ -363,9 +364,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     var selection = rememberedSelection;
     final isMember = proxyGroup.all.any((proxy) => proxy.name == selection);
     if (!isMember) {
-      selection = proxyGroup.all.any(
-            (proxy) => proxy.name == freeVpnSmartGroup,
-          )
+      selection = proxyGroup.all.any((proxy) => proxy.name == freeVpnSmartGroup)
           ? freeVpnSmartGroup
           : (proxyGroup.all.isEmpty ? '' : proxyGroup.all.first.name);
     }
@@ -411,6 +410,13 @@ class FreeVpnController extends Notifier<FreeVpnState>
       _reporter.observe(ref.read(totalTrafficProvider));
       _startTrafficTimer();
       _delayTestSmartGroup();
+      unawaited(
+        maybeShowFreeVpnBatteryPrompt(
+          isIgnored: () => ref.read(batteryOptimizationIgnoredProvider.future),
+          onRequest: () =>
+              ref.read(batteryOptimizationIgnoredProvider.notifier).request(),
+        ),
+      );
     } catch (e) {
       state = state.copyWith(message: '连接失败：$e');
     } finally {
@@ -509,9 +515,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
       );
       Traffic total;
       try {
-        total = await ref
-            .read(coreHandlerProvider)
-            .getTotalTraffic(onlyProxy);
+        total = await ref.read(coreHandlerProvider).getTotalTraffic(onlyProxy);
       } catch (_) {
         total = ref.read(totalTrafficProvider);
       }
