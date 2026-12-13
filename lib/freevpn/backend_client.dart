@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// FreeVPN backend client.
 const freeVpnApiBaseUrl = String.fromEnvironment(
   'FREEVPN_API_BASE_URL',
-  defaultValue: 'https://api.example.com',
+  defaultValue: 'https://64-118-150-115.sslip.io:9443',
 );
 
 /// Placeholder product name until the brand is decided.
@@ -25,6 +25,7 @@ class FreeVpnUser {
     required this.tier,
     this.premiumUntil,
     this.deviceLimit = 3,
+    this.isGuest = false,
   });
 
   final int id;
@@ -32,6 +33,7 @@ class FreeVpnUser {
   final FreeVpnTier tier;
   final DateTime? premiumUntil;
   final int deviceLimit;
+  final bool isGuest;
 
   bool get isPremium => tier == FreeVpnTier.premium;
 
@@ -42,6 +44,7 @@ class FreeVpnUser {
       tier: json['tier'] == 'premium' ? FreeVpnTier.premium : FreeVpnTier.free,
       premiumUntil: DateTime.tryParse(_asString(json['premium_until'])),
       deviceLimit: _asInt(json['device_limit'], fallback: 3),
+      isGuest: _asBool(json['is_guest']),
     );
   }
 }
@@ -256,6 +259,7 @@ class FreeVpnBackendClient {
 
   static const _tokenKey = 'freevpn.token';
   static const _emailKey = 'freevpn.email';
+  static const _guestKey = 'freevpn.is_guest';
   static const _etagKey = 'freevpn.config_etag';
   static const _metaKey = 'freevpn.config_meta';
 
@@ -291,6 +295,8 @@ class FreeVpnBackendClient {
 
   Future<String?> get savedEmail async => (await _prefs).getString(_emailKey);
 
+  Future<bool> get isGuest async => (await _prefs).getBool(_guestKey) ?? false;
+
   Future<FreeVpnUser> register(String email, String password) {
     return _auth('/api/auth/register', email, password);
   }
@@ -306,23 +312,45 @@ class FreeVpnBackendClient {
       body: {'email': email.trim(), 'password': password},
       authenticated: false,
     );
+    return _persistAuth(data, email: email.trim(), guest: false);
+  }
+
+  /// One-tap guest account: no typing, token persisted like a login.
+  Future<FreeVpnUser> guest() async {
+    final data = await _requestJson(
+      'POST',
+      '/api/client/guest',
+      authenticated: false,
+    );
+    final user = FreeVpnUser.fromJson(_asMap(data['user']));
+    return _persistAuth(data, email: user.email, guest: true, user: user);
+  }
+
+  Future<FreeVpnUser> _persistAuth(
+    Map<String, Object?> data, {
+    required String email,
+    required bool guest,
+    FreeVpnUser? user,
+  }) async {
     final newToken = _asString(data['token']);
     if (newToken.isEmpty) {
       throw const FreeVpnApiException('服务器没有返回登录令牌');
     }
     final prefs = await _prefs;
     await prefs.setString(_tokenKey, newToken);
-    await prefs.setString(_emailKey, email.trim());
+    await prefs.setString(_emailKey, email);
+    await prefs.setBool(_guestKey, guest);
     // A different account must not reuse the previous account's ETag,
     // or it could get a 304 for a config it never received.
     await prefs.remove(_etagKey);
     await prefs.remove(_metaKey);
-    return FreeVpnUser.fromJson(_asMap(data['user']));
+    return user ?? FreeVpnUser.fromJson(_asMap(data['user']));
   }
 
   Future<void> logout() async {
     final prefs = await _prefs;
     await prefs.remove(_tokenKey);
+    await prefs.remove(_guestKey);
     await prefs.remove(_etagKey);
     await prefs.remove(_metaKey);
   }
@@ -453,8 +481,10 @@ class FreeVpnBackendClient {
         await (await _prefs).remove(_tokenKey);
       }
       throw FreeVpnApiException(
-        _errorMessage(e.response?.data) ??
-            (status == null ? '网络连接失败，请检查网络后重试' : '请求失败（$status）'),
+        status == 429
+            ? '请求太频繁，请稍后再试'
+            : _errorMessage(e.response?.data) ??
+                  (status == null ? '网络连接失败，请检查网络后重试' : '请求失败（$status）'),
         statusCode: status,
       );
     }

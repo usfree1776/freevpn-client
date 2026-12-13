@@ -28,6 +28,7 @@ class FreeVpnState {
     this.hasPendingConfig = false,
     this.unreportedUp = 0,
     this.unreportedDown = 0,
+    this.isGuest = false,
   });
 
   final FreeVpnAuthStatus status;
@@ -40,6 +41,7 @@ class FreeVpnState {
   final bool hasPendingConfig;
   final int unreportedUp;
   final int unreportedDown;
+  final bool isGuest;
 
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
@@ -57,6 +59,7 @@ class FreeVpnState {
     bool? hasPendingConfig,
     int? unreportedUp,
     int? unreportedDown,
+    bool? isGuest,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -69,6 +72,7 @@ class FreeVpnState {
       hasPendingConfig: hasPendingConfig ?? this.hasPendingConfig,
       unreportedUp: unreportedUp ?? this.unreportedUp,
       unreportedDown: unreportedDown ?? this.unreportedDown,
+      isGuest: isGuest ?? this.isGuest,
     );
   }
 }
@@ -85,6 +89,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
   FreeVpnClientConfig? _pendingConfig;
   bool _initialized = false;
   bool _syncing = false;
+  bool _reguesting = false;
 
   @override
   FreeVpnState build() {
@@ -149,12 +154,14 @@ class FreeVpnController extends Notifier<FreeVpnState>
       return;
     }
     final email = await _client.savedEmail;
+    final guest = await _client.isGuest;
     final cached = await _client.cachedConfigMeta();
     state = state.copyWith(
       status: FreeVpnAuthStatus.loggedIn,
       email: email,
       config: cached,
       traffic: cached?.traffic ?? state.traffic,
+      isGuest: guest,
     );
     _startConfigTimer();
     unawaited(refreshMe());
@@ -193,7 +200,14 @@ class FreeVpnController extends Notifier<FreeVpnState>
     await _auth(() => _client.register(email, password));
   }
 
-  Future<void> _auth(Future<FreeVpnUser> Function() action) async {
+  Future<void> guestLogin() async {
+    await _auth(_client.guest, guest: true);
+  }
+
+  Future<void> _auth(
+    Future<FreeVpnUser> Function() action, {
+    bool guest = false,
+  }) async {
     state = state.copyWith(busy: true, clearMessage: true);
     try {
       final user = await action();
@@ -205,6 +219,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         user: user,
         busy: false,
         hasPendingConfig: false,
+        isGuest: guest,
       );
       _startConfigTimer();
       await syncConfig(force: true);
@@ -229,7 +244,11 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
     try {
       final user = await _client.me();
-      state = state.copyWith(user: user, email: user.email);
+      state = state.copyWith(
+        user: user,
+        email: user.email,
+        isGuest: state.isGuest || user.isGuest,
+      );
     } on FreeVpnApiException catch (e) {
       await _handleAuthError(e);
     } catch (_) {}
@@ -243,6 +262,22 @@ class FreeVpnController extends Notifier<FreeVpnState>
       return false;
     }
     _syncing = true;
+    try {
+      return await _syncConfigOnce(
+        force: force,
+        applyIfConnected: applyIfConnected,
+        allowGuestRetry: true,
+      );
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  Future<bool> _syncConfigOnce({
+    required bool force,
+    required bool applyIfConnected,
+    required bool allowGuestRetry,
+  }) async {
     try {
       final result = await _client.fetchConfig(force: force);
       if (result.notModified) {
@@ -274,7 +309,18 @@ class FreeVpnController extends Notifier<FreeVpnState>
       state = state.copyWith(hasPendingConfig: false);
       return true;
     } on FreeVpnApiException catch (e) {
-      await _handleAuthError(e);
+      if (e.isUnauthorized && allowGuestRetry && state.isGuest) {
+        if (await _reguest()) {
+          return _syncConfigOnce(
+            force: true,
+            applyIfConnected: applyIfConnected,
+            allowGuestRetry: false,
+          );
+        }
+        await _handleAuthError(e, allowReguest: false);
+        return false;
+      }
+      await _handleAuthError(e, allowReguest: false);
       if (!e.isUnauthorized && !e.isForbidden) {
         state = state.copyWith(message: e.message);
       }
@@ -282,12 +328,44 @@ class FreeVpnController extends Notifier<FreeVpnState>
     } catch (e) {
       state = state.copyWith(message: '配置同步失败：$e');
       return false;
-    } finally {
-      _syncing = false;
     }
   }
 
-  Future<void> _handleAuthError(FreeVpnApiException e) async {
+  /// Dead guest token: silently mint a fresh guest account once.
+  Future<bool> _reguest() async {
+    if (_reguesting || !state.isGuest) {
+      return false;
+    }
+    _reguesting = true;
+    try {
+      final user = await _client.guest();
+      _pendingConfig = null;
+      state = state.copyWith(
+        status: FreeVpnAuthStatus.loggedIn,
+        user: user,
+        email: user.email,
+        isGuest: true,
+        hasPendingConfig: false,
+        clearMessage: true,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _reguesting = false;
+    }
+  }
+
+  Future<void> _handleAuthError(
+    FreeVpnApiException e, {
+    bool allowReguest = true,
+  }) async {
+    if (e.isUnauthorized && allowReguest && state.isGuest) {
+      if (await _reguest()) {
+        unawaited(syncConfig(force: true));
+        return;
+      }
+    }
     if (e.isUnauthorized) {
       _configTimer?.cancel();
       _trafficTimer?.cancel();
@@ -490,6 +568,18 @@ class FreeVpnController extends Notifier<FreeVpnState>
   Future<void> redeem(String code) async {
     state = state.copyWith(busy: true, clearMessage: true);
     try {
+      await _redeemOnce(code, allowGuestRetry: true);
+    } on FreeVpnApiException catch (e) {
+      await _handleAuthError(e, allowReguest: false);
+      state = state.copyWith(message: e.message);
+      rethrow;
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  Future<void> _redeemOnce(String code, {required bool allowGuestRetry}) async {
+    try {
       final user = await _client.redeem(code);
       state = state.copyWith(user: user, email: user.email);
       final synced = await syncConfig(force: true, applyIfConnected: true);
@@ -497,11 +587,13 @@ class FreeVpnController extends Notifier<FreeVpnState>
         state = state.copyWith(message: '兑换成功');
       }
     } on FreeVpnApiException catch (e) {
-      await _handleAuthError(e);
-      state = state.copyWith(message: e.message);
+      if (e.isUnauthorized && allowGuestRetry && state.isGuest) {
+        if (await _reguest()) {
+          await _redeemOnce(code, allowGuestRetry: false);
+          return;
+        }
+      }
       rethrow;
-    } finally {
-      state = state.copyWith(busy: false);
     }
   }
 

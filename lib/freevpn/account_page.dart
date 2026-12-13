@@ -84,7 +84,11 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                Text('邮箱：${state.user?.email ?? state.email ?? '-'}'),
+                Text(
+                  state.isGuest
+                      ? '账号：游客账号（免注册）'
+                      : '邮箱：${state.user?.email ?? state.email ?? '-'}',
+                ),
                 Text('档位：${state.isPremium ? '付费用户' : '免费用户'}'),
                 if (state.isPremium)
                   Text('付费到期：${_formatDate(state.user?.premiumUntil)}'),
@@ -122,6 +126,15 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                   ),
                   child: const Text('后台运行设置（防杀）'),
                 ),
+                if (state.isGuest) ...[
+                  const Text('提示：兑换的付费权益绑定当前游客账号，切换账号后不保留。'),
+                  TextButton(
+                    onPressed: state.busy
+                        ? null
+                        : () => unawaited(controller.logout()),
+                    child: const Text('注册/登录正式账号'),
+                  ),
+                ],
                 TextButton(
                   onPressed: state.busy
                       ? null

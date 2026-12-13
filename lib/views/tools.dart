@@ -11,7 +11,6 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'disclaimer.dart';
 import 'theme.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
@@ -48,10 +47,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
   Widget _getOtherList() {
     return generateSection(
       title: context.appLocalizations.other,
-      items: [
-        const _DisclaimerItem(),
-        const _InfoItem(),
-      ],
+      items: [const _InfoItem()],
     );
   }
 
@@ -148,7 +144,6 @@ class _ThemeItem extends StatelessWidget {
   }
 }
 
-
 class _HotkeyItem extends StatelessWidget {
   const _HotkeyItem();
 
@@ -175,21 +170,6 @@ class _AccessItem extends StatelessWidget {
   }
 }
 
-
-
-class _DisclaimerItem extends StatelessWidget {
-  const _DisclaimerItem();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.gavel),
-      title: Text(context.appLocalizations.disclaimer),
-      widget: const DisclaimerView(),
-    );
-  }
-}
-
 class _InfoItem extends StatelessWidget {
   const _InfoItem();
 
@@ -202,4 +182,3 @@ class _InfoItem extends StatelessWidget {
     );
   }
 }
-

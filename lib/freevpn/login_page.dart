@@ -39,6 +39,7 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _register = false;
+  bool _showManual = false;
   String? _error;
 
   @override
@@ -46,6 +47,21 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _guest() async {
+    setState(() => _error = null);
+    try {
+      await ref.read(freeVpnControllerProvider.notifier).guestLogin();
+    } on FreeVpnApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
   }
 
   Future<void> _submit() async {
@@ -95,38 +111,60 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
               spacing: 16,
               children: [
                 const Text(freeVpnAppName, textAlign: TextAlign.center),
-                Text(_register ? '注册账号' : '登录账号', textAlign: TextAlign.center),
+                const Text('永久免费 · 免注册 · 点一下就能用', textAlign: TextAlign.center),
                 if (state.status == FreeVpnAuthStatus.disabled)
                   const Text('账号已被禁用，请联系管理员', textAlign: TextAlign.center),
-                TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  decoration: const InputDecoration(hintText: '邮箱'),
-                ),
-                TextField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(hintText: '密码'),
-                  onSubmitted: (_) => unawaited(_submit()),
-                ),
                 if (error != null && error.isNotEmpty)
                   Text(error, textAlign: TextAlign.center),
                 FilledButton(
-                  onPressed: state.busy ? null : () => unawaited(_submit()),
-                  child: Text(
-                    state.busy ? '处理中…' : (_register ? '注册并登录' : '登录'),
+                  onPressed: state.busy ? null : () => unawaited(_guest()),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Text(state.busy ? '处理中…' : '懒人一键开始'),
                   ),
                 ),
                 TextButton(
                   onPressed: state.busy
                       ? null
                       : () => setState(() {
-                          _register = !_register;
+                          _showManual = !_showManual;
                           _error = null;
                         }),
-                  child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
+                  child: Text(_showManual ? '收起' : '手动注册/登录'),
                 ),
+                if (_showManual) ...[
+                  Text(
+                    _register ? '注册账号' : '登录账号',
+                    textAlign: TextAlign.center,
+                  ),
+                  TextField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
+                    decoration: const InputDecoration(hintText: '邮箱'),
+                  ),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(hintText: '密码'),
+                    onSubmitted: (_) => unawaited(_submit()),
+                  ),
+                  FilledButton(
+                    onPressed: state.busy ? null : () => unawaited(_submit()),
+                    child: Text(
+                      state.busy ? '处理中…' : (_register ? '注册并登录' : '登录'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: state.busy
+                        ? null
+                        : () => setState(() {
+                            _register = !_register;
+                            _error = null;
+                          }),
+                    child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
+                  ),
+                ],
               ],
             ),
           ),

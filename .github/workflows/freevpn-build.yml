@@ -2,8 +2,8 @@
 #
 # Manual only: Actions tab -> "FreeVPN build" -> Run workflow. The optional
 # api_base_url input is baked into the app as the FREEVPN_API_BASE_URL
-# dart-define (see the "Inject FREEVPN_API_BASE_URL" step); leave the
-# placeholder default until the backend has a real HTTPS address.
+# dart-define (see the "Inject FREEVPN_API_BASE_URL" step); it defaults
+# to the production backend and can be overridden per run.
 #
 # This is a modified FlClash (GPL-3.0). Distributing these binaries requires
 # making the corresponding source available under GPL-3.0: keep this
@@ -25,7 +25,7 @@ on:
       api_base_url:
         description: 'Backend API base URL baked into the app (FREEVPN_API_BASE_URL)'
         required: false
-        default: 'https://api.example.com'
+        default: 'https://64-118-150-115.sslip.io:9443'
         type: string
 
 permissions:
@@ -41,7 +41,7 @@ env:
   NDK_VERSION: r28c
   # Passed to the build through the environment only, never interpolated
   # into a shell script.
-  FREEVPN_API_BASE_URL: ${{ inputs.api_base_url || 'https://api.example.com' }}
+  FREEVPN_API_BASE_URL: ${{ inputs.api_base_url || 'https://64-118-150-115.sslip.io:9443' }}
 
 jobs:
   android:
@@ -99,7 +99,7 @@ jobs:
               "    'RELEASE_TAG': ?tag,\n"
               "    'FREEVPN_API_BASE_URL':\n"
               "        Platform.environment['FREEVPN_API_BASE_URL'] ??\n"
-              "        'https://api.example.com',\n"
+              "        'https://64-118-150-115.sslip.io:9443',\n"
               "  };"
           )
           if old not in src:
@@ -244,7 +244,7 @@ jobs:
               "    'RELEASE_TAG': ?tag,\n"
               "    'FREEVPN_API_BASE_URL':\n"
               "        Platform.environment['FREEVPN_API_BASE_URL'] ??\n"
-              "        'https://api.example.com',\n"
+              "        'https://64-118-150-115.sslip.io:9443',\n"
               "  };"
           )
           if old not in src:
@@ -327,6 +327,7 @@ jobs:
             echo ""
             echo "- API base URL: \`$FREEVPN_API_BASE_URL\`"
             echo "- Artifacts: \`FreeVPN-windows-x64-setup.exe\` (upstream name: \`$exe\`),"
+            echo "  \`FreeVPN-windows-x64-setup.zip\` (same exe, zipped),"
             echo "  \`FreeVPN-windows-x64-portable.zip\` (upstream name: \`$zip\`)"
             echo "- Unsigned: SmartScreen will warn on first run (More info -> Run anyway)."
             echo ""
@@ -335,12 +336,19 @@ jobs:
             echo "repository public or publish the exact source with the download."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Some users' browsers/ISPs block bare .exe downloads; ship the
+      # installer zipped as well.
+      - name: Zip setup exe
+        shell: pwsh
+        run: Compress-Archive -Path FreeVPN-windows-x64-setup.exe -DestinationPath FreeVPN-windows-x64-setup.zip -Force
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: FreeVPN-windows-x64
           path: |
             FreeVPN-windows-x64-setup.exe
+            FreeVPN-windows-x64-setup.zip
             FreeVPN-windows-x64-portable.zip
           if-no-files-found: error
 
@@ -366,8 +374,9 @@ jobs:
           gh release create test-latest \
             release-assets/FreeVPN-android-arm64.apk \
             release-assets/FreeVPN-windows-x64-setup.exe \
+            release-assets/FreeVPN-windows-x64-setup.zip \
             release-assets/FreeVPN-windows-x64-portable.zip \
             --repo "$GITHUB_REPOSITORY" \
             --prerelease \
             --title "FreeVPN 测试版（自动构建）" \
-            --notes "安卓 APK + Windows 安装包/绿色版。测试版：API 地址为占位，后端部署后重新打包。Commit: $GITHUB_SHA"
+            --notes "安卓 APK + Windows 安装包（exe 及 zip 版）/绿色版。打开点「懒人一键开始」免注册使用。Commit: $GITHUB_SHA"
