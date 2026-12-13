@@ -274,7 +274,8 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          architecture: x64
+          cache: false
 
       # Upstream installs neither tool: windows-2022 runners ship Inno
       # Setup 6 (package.dart looks in "C:\Program Files (x86)\Inno
