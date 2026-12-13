@@ -6,15 +6,11 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
-import 'package:fl_clash/views/backup_and_restore.dart';
-import 'package:fl_clash/views/config/general.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'config/advanced.dart';
-import 'developer.dart';
 import 'disclaimer.dart';
 import 'theme.dart';
 
@@ -49,12 +45,11 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     );
   }
 
-  Widget _getOtherList(bool enableDeveloperMode) {
+  Widget _getOtherList() {
     return generateSection(
       title: context.appLocalizations.other,
       items: [
         const _DisclaimerItem(),
-        if (enableDeveloperMode) const _DeveloperItem(),
         const _InfoItem(),
       ],
     );
@@ -68,18 +63,12 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isAndroid) const _AccessItem(),
-        const _BackupItem(),
-        const _AdvancedConfigItem(),
-        const _GeneralItem(),
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final developerMode = ref.watch(
-      appSettingProvider.select((state) => state.developerMode),
-    );
     final items = [
       Consumer(
         builder: (_, ref, _) {
@@ -93,7 +82,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         },
       ),
       _getSettingList(),
-      _getOtherList(developerMode),
+      _getOtherList(),
     ];
     return Scaffold(
       title: context.appLocalizations.tools,
@@ -159,18 +148,6 @@ class _ThemeItem extends StatelessWidget {
   }
 }
 
-class _BackupItem extends StatelessWidget {
-  const _BackupItem();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.cloudSync),
-      title: Text(context.appLocalizations.backupAndRestore),
-      widget: const BackupAndRestore(),
-    );
-  }
-}
 
 class _HotkeyItem extends StatelessWidget {
   const _HotkeyItem();
@@ -198,31 +175,7 @@ class _AccessItem extends StatelessWidget {
   }
 }
 
-class _GeneralItem extends StatelessWidget {
-  const _GeneralItem();
 
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.settings),
-      title: Text(context.appLocalizations.general),
-      widget: const GeneralView(),
-    );
-  }
-}
-
-class _AdvancedConfigItem extends StatelessWidget {
-  const _AdvancedConfigItem();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.wrench),
-      title: Text(context.appLocalizations.advancedConfig),
-      widget: const AdvancedConfigView(),
-    );
-  }
-}
 
 class _DisclaimerItem extends StatelessWidget {
   const _DisclaimerItem();
@@ -250,15 +203,3 @@ class _InfoItem extends StatelessWidget {
   }
 }
 
-class _DeveloperItem extends StatelessWidget {
-  const _DeveloperItem();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.cpu),
-      title: Text(context.appLocalizations.developerMode),
-      widget: const DeveloperView(),
-    );
-  }
-}

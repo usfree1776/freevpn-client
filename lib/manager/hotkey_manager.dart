@@ -138,7 +138,7 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
       case HotAction.globalMode:
         setupAction.changeMode(Mode.global);
       case HotAction.directMode:
-        setupAction.changeMode(Mode.direct);
+        setupAction.changeMode(Mode.rule);
       case HotAction.delayTest:
         unawaited(
           ref

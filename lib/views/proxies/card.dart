@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/freevpn/freevpn_controller.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -14,6 +17,12 @@ void selectGroupProxy(
   required GroupType groupType,
   required String proxyName,
 }) {
+  if (groupName == freeVpnProxyGroup) {
+    unawaited(
+      ref.read(freeVpnControllerProvider.notifier).selectNode(proxyName),
+    );
+    return;
+  }
   final isComputedSelected = groupType.isComputedSelected;
   if (isComputedSelected || groupType == GroupType.Selector) {
     final currentProxyName = ref.read(proxyNameProvider(groupName));
@@ -35,9 +44,7 @@ void selectGroupProxy(
 /// Built-ins and groups have no definition, and a custom profile's own proxies
 /// are the local proxies already.
 bool _isAddableToLocal(Proxy proxy, {required bool isCustomProfile}) {
-  return (proxy.providerName != null || !isCustomProfile) &&
-      !reservedCustomProxyNames.contains(proxy.name) &&
-      GroupTypeExtension.getGroupType(proxy.type) == null;
+  return false;
 }
 
 class ProxyCard extends ConsumerWidget {

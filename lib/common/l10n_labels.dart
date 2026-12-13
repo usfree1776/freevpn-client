@@ -8,10 +8,10 @@ extension PageLabelL10n on PageLabel {
   String get label {
     final appLocalizations = currentAppLocalizations;
     return switch (this) {
-      PageLabel.dashboard => appLocalizations.dashboard,
-      PageLabel.proxies => appLocalizations.proxies,
+      PageLabel.dashboard => '首页',
+      PageLabel.proxies => '节点',
       PageLabel.profiles => appLocalizations.profiles,
-      PageLabel.tools => appLocalizations.tools,
+      PageLabel.tools => '我的',
       PageLabel.logs => appLocalizations.logs,
       PageLabel.requests => appLocalizations.requests,
       PageLabel.resources => appLocalizations.resources,
@@ -47,8 +47,8 @@ extension ModeL10n on Mode {
   String get label {
     final appLocalizations = currentAppLocalizations;
     return switch (this) {
-      Mode.rule => appLocalizations.rule,
-      Mode.global => appLocalizations.global,
+      Mode.rule => '智能路由',
+      Mode.global => '代理全局',
       Mode.direct => appLocalizations.direct,
     };
   }

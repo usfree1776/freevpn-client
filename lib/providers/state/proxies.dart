@@ -6,11 +6,14 @@ GroupsState currentGroupsState(Ref ref) {
     patchClashConfigProvider.select((state) => state.mode),
   );
   final groups = ref.watch(groupsProvider);
-  final shown = switch (mode) {
-    Mode.direct => const <Group>[],
-    Mode.global => groups,
-    Mode.rule => groups.where((item) => item.hidden == false),
-  };
+  final proxyGroups = groups.where((item) => item.name == 'PROXY');
+  final shown = proxyGroups.isNotEmpty
+      ? proxyGroups
+      : switch (mode) {
+          Mode.direct => const <Group>[],
+          Mode.global => groups,
+          Mode.rule => groups.where((item) => item.hidden == false),
+        };
   return GroupsState(value: shown.map(_withoutSelection).toList());
 }
 

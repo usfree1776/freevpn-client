@@ -1,0 +1,543 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'backend_client.dart';
+import 'traffic_reporter.dart';
+
+const freeVpnProxyGroup = 'PROXY';
+const freeVpnSmartGroup = '智能线路';
+
+enum FreeVpnAuthStatus { unknown, loggedOut, loggedIn, disabled }
+
+class FreeVpnState {
+  const FreeVpnState({
+    this.status = FreeVpnAuthStatus.unknown,
+    this.email,
+    this.user,
+    this.config,
+    this.traffic = const FreeVpnTrafficTotals(),
+    this.busy = false,
+    this.message,
+    this.hasPendingConfig = false,
+    this.unreportedUp = 0,
+    this.unreportedDown = 0,
+  });
+
+  final FreeVpnAuthStatus status;
+  final String? email;
+  final FreeVpnUser? user;
+  final FreeVpnClientConfig? config;
+  final FreeVpnTrafficTotals traffic;
+  final bool busy;
+  final String? message;
+  final bool hasPendingConfig;
+  final int unreportedUp;
+  final int unreportedDown;
+
+  bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
+  bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
+  List<FreeVpnAd> get ads => config?.ads ?? const [];
+
+  FreeVpnState copyWith({
+    FreeVpnAuthStatus? status,
+    String? email,
+    FreeVpnUser? user,
+    FreeVpnClientConfig? config,
+    FreeVpnTrafficTotals? traffic,
+    bool? busy,
+    String? message,
+    bool clearMessage = false,
+    bool? hasPendingConfig,
+    int? unreportedUp,
+    int? unreportedDown,
+  }) {
+    return FreeVpnState(
+      status: status ?? this.status,
+      email: email ?? this.email,
+      user: user ?? this.user,
+      config: config ?? this.config,
+      traffic: traffic ?? this.traffic,
+      busy: busy ?? this.busy,
+      message: clearMessage ? null : message ?? this.message,
+      hasPendingConfig: hasPendingConfig ?? this.hasPendingConfig,
+      unreportedUp: unreportedUp ?? this.unreportedUp,
+      unreportedDown: unreportedDown ?? this.unreportedDown,
+    );
+  }
+}
+
+final freeVpnControllerProvider =
+    NotifierProvider<FreeVpnController, FreeVpnState>(FreeVpnController.new);
+
+class FreeVpnController extends Notifier<FreeVpnState>
+    with WidgetsBindingObserver {
+  final FreeVpnBackendClient _client = FreeVpnBackendClient();
+  final FreeVpnTrafficReporter _reporter = FreeVpnTrafficReporter();
+  Timer? _configTimer;
+  Timer? _trafficTimer;
+  FreeVpnClientConfig? _pendingConfig;
+  bool _initialized = false;
+  bool _syncing = false;
+
+  @override
+  FreeVpnState build() {
+    WidgetsBinding.instance.addObserver(this);
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(this);
+      _configTimer?.cancel();
+      _trafficTimer?.cancel();
+    });
+    ref.listen(isStartProvider, (previous, next) {
+      if (next) {
+        _startTrafficTimer();
+      } else {
+        _trafficTimer?.cancel();
+        _trafficTimer = null;
+        unawaited(reportTrafficNow());
+      }
+    });
+    ref.listen(totalTrafficProvider, (previous, next) {
+      if (!ref.read(isStartProvider)) {
+        return;
+      }
+      _reporter.observe(next);
+      if (_reporter.pendingUp != state.unreportedUp ||
+          _reporter.pendingDown != state.unreportedDown) {
+        state = state.copyWith(
+          unreportedUp: _reporter.pendingUp,
+          unreportedDown: _reporter.pendingDown,
+        );
+      }
+    });
+    unawaited(Future<void>.microtask(_initialize));
+    return const FreeVpnState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(reportTrafficNow());
+    }
+  }
+
+  Future<void> _initialize() async {
+    if (_initialized) {
+      return;
+    }
+    _initialized = true;
+    if (ref.read(patchClashConfigProvider).mode == Mode.direct) {
+      ref.read(setupActionProvider.notifier).changeMode(Mode.rule);
+    }
+    final loggedIn = await _client.isLoggedIn;
+    if (!loggedIn) {
+      state = state.copyWith(status: FreeVpnAuthStatus.loggedOut);
+      unawaited(
+        _waitForInit().then((_) async {
+          if (state.status == FreeVpnAuthStatus.loggedOut) {
+            await _stopCore();
+          }
+        }),
+      );
+      return;
+    }
+    final email = await _client.savedEmail;
+    final cached = await _client.cachedConfigMeta();
+    state = state.copyWith(
+      status: FreeVpnAuthStatus.loggedIn,
+      email: email,
+      config: cached,
+      traffic: cached?.traffic ?? state.traffic,
+    );
+    _startConfigTimer();
+    unawaited(refreshMe());
+    unawaited(syncConfig());
+  }
+
+  void _startConfigTimer() {
+    _configTimer?.cancel();
+    _configTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      unawaited(syncConfig());
+    });
+  }
+
+  void _startTrafficTimer() {
+    _trafficTimer?.cancel();
+    _reporter.observe(ref.read(totalTrafficProvider));
+    _trafficTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      unawaited(reportTrafficNow());
+    });
+  }
+
+  Future<void> _waitForInit() async {
+    for (var i = 0; i < 200; i++) {
+      if (ref.read(initProvider)) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> login(String email, String password) async {
+    await _auth(() => _client.login(email, password));
+  }
+
+  Future<void> register(String email, String password) async {
+    await _auth(() => _client.register(email, password));
+  }
+
+  Future<void> _auth(Future<FreeVpnUser> Function() action) async {
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      final user = await action();
+      _pendingConfig = null;
+      _reporter.reset();
+      state = state.copyWith(
+        status: FreeVpnAuthStatus.loggedIn,
+        email: user.email,
+        user: user,
+        busy: false,
+        hasPendingConfig: false,
+      );
+      _startConfigTimer();
+      await syncConfig(force: true);
+    } on FreeVpnApiException catch (e) {
+      state = state.copyWith(
+        busy: false,
+        status: e.isForbidden
+            ? FreeVpnAuthStatus.disabled
+            : FreeVpnAuthStatus.loggedOut,
+        message: e.isForbidden ? '账号已被禁用，请联系管理员' : e.message,
+      );
+      rethrow;
+    } catch (e) {
+      state = state.copyWith(busy: false, message: e.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> refreshMe() async {
+    if (!state.isLoggedIn) {
+      return;
+    }
+    try {
+      final user = await _client.me();
+      state = state.copyWith(user: user, email: user.email);
+    } on FreeVpnApiException catch (e) {
+      await _handleAuthError(e);
+    } catch (_) {}
+  }
+
+  Future<bool> syncConfig({
+    bool force = false,
+    bool applyIfConnected = false,
+  }) async {
+    if (_syncing || !state.isLoggedIn) {
+      return false;
+    }
+    _syncing = true;
+    try {
+      final result = await _client.fetchConfig(force: force);
+      if (result.notModified) {
+        final pending = _pendingConfig;
+        if (pending != null &&
+            (applyIfConnected || !ref.read(isStartProvider))) {
+          await _applyConfig(pending);
+          _pendingConfig = null;
+          state = state.copyWith(hasPendingConfig: false);
+        }
+        return true;
+      }
+      final config = result.config;
+      if (config == null) {
+        return false;
+      }
+      state = state.copyWith(
+        config: config,
+        traffic: config.traffic,
+        clearMessage: true,
+      );
+      if (ref.read(isStartProvider) && !applyIfConnected) {
+        _pendingConfig = config;
+        state = state.copyWith(hasPendingConfig: true);
+        return true;
+      }
+      await _applyConfig(config);
+      _pendingConfig = null;
+      state = state.copyWith(hasPendingConfig: false);
+      return true;
+    } on FreeVpnApiException catch (e) {
+      await _handleAuthError(e);
+      if (!e.isUnauthorized && !e.isForbidden) {
+        state = state.copyWith(message: e.message);
+      }
+      return false;
+    } catch (e) {
+      state = state.copyWith(message: '配置同步失败：$e');
+      return false;
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  Future<void> _handleAuthError(FreeVpnApiException e) async {
+    if (e.isUnauthorized) {
+      _configTimer?.cancel();
+      _trafficTimer?.cancel();
+      state = state.copyWith(
+        status: FreeVpnAuthStatus.loggedOut,
+        message: '登录已过期，请重新登录',
+      );
+      await _stopCore();
+    } else if (e.isForbidden) {
+      _configTimer?.cancel();
+      _trafficTimer?.cancel();
+      state = state.copyWith(
+        status: FreeVpnAuthStatus.disabled,
+        message: '账号已被禁用，请联系管理员',
+      );
+      await _stopCore();
+    }
+  }
+
+  Future<void> _stopCore() async {
+    if (!ref.read(isStartProvider)) {
+      return;
+    }
+    try {
+      await ref.read(setupActionProvider.notifier).setRunning(false);
+    } catch (_) {}
+  }
+
+  Profile? get _freeVpnProfile {
+    for (final profile in ref.read(profilesProvider)) {
+      if (profile.label == freeVpnAppName &&
+          profile.type == ProfileType.file &&
+          profile.url.isEmpty) {
+        return profile;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _applyConfig(FreeVpnClientConfig config) async {
+    await _waitForInit();
+    final existing = _freeVpnProfile;
+    final base = existing ?? Profile.normal(label: freeVpnAppName);
+    final saved = await base
+        .copyWith(
+          label: freeVpnAppName,
+          type: ProfileType.file,
+          url: '',
+          autoUpdate: false,
+        )
+        .saveFile(
+          utf8.encode(config.clashConfigYaml),
+          validate: (path, key) =>
+              ref.read(coreHandlerProvider).validateProfile(path, key),
+        );
+    ref.read(profilesActionProvider.notifier).putProfile(saved);
+    ref.read(currentProfileIdProvider.notifier).value = saved.id;
+    await ref.read(setupActionProvider.notifier).applyProfile(force: true);
+    await _ensureSelection();
+  }
+
+  String get rememberedSelection {
+    final selected = ref.read(currentProfileProvider)?.selectedMap;
+    final value = selected?[freeVpnProxyGroup];
+    return value == null || value.isEmpty ? freeVpnSmartGroup : value;
+  }
+
+  Future<void> _ensureSelection() async {
+    final groups = ref.read(groupsProvider);
+    final proxyGroup = groups.getGroup(freeVpnProxyGroup);
+    if (proxyGroup == null) {
+      return;
+    }
+    var selection = rememberedSelection;
+    final isMember = proxyGroup.all.any((proxy) => proxy.name == selection);
+    if (!isMember) {
+      selection = proxyGroup.all.any(
+            (proxy) => proxy.name == freeVpnSmartGroup,
+          )
+          ? freeVpnSmartGroup
+          : (proxyGroup.all.isEmpty ? '' : proxyGroup.all.first.name);
+    }
+    if (selection.isNotEmpty) {
+      await ref
+          .read(proxiesActionProvider.notifier)
+          .changeProxy(groupName: freeVpnProxyGroup, proxyName: selection);
+    }
+    if (ref.read(patchClashConfigProvider).mode == Mode.global) {
+      final globalGroup = groups.getGroup('GLOBAL');
+      if (globalGroup != null &&
+          globalGroup.all.any((proxy) => proxy.name == freeVpnProxyGroup)) {
+        await ref
+            .read(proxiesActionProvider.notifier)
+            .changeProxy(groupName: 'GLOBAL', proxyName: freeVpnProxyGroup);
+      }
+    }
+  }
+
+  Future<void> connect() async {
+    if (state.busy || ref.read(isStartProvider)) {
+      return;
+    }
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      await syncConfig();
+      if (!state.isLoggedIn) {
+        return;
+      }
+      if (_freeVpnProfile == null) {
+        state = state.copyWith(message: '还没有可用配置，请检查网络后重试');
+        return;
+      }
+      await _waitForInit();
+      await _ensureSelection();
+      final started = await ref
+          .read(setupActionProvider.notifier)
+          .setRunning(true, initialize: !ref.read(initProvider));
+      if (!started) {
+        state = state.copyWith(message: '连接失败，请重试');
+        return;
+      }
+      _reporter.observe(ref.read(totalTrafficProvider));
+      _startTrafficTimer();
+      _delayTestSmartGroup();
+    } catch (e) {
+      state = state.copyWith(message: '连接失败：$e');
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  Future<void> disconnect() async {
+    if (state.busy) {
+      return;
+    }
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      await reportTrafficNow();
+      await ref.read(setupActionProvider.notifier).setRunning(false);
+      _trafficTimer?.cancel();
+      _trafficTimer = null;
+      final pending = _pendingConfig;
+      if (pending != null) {
+        await _applyConfig(pending);
+        _pendingConfig = null;
+        state = state.copyWith(hasPendingConfig: false);
+      }
+    } catch (e) {
+      state = state.copyWith(message: '断开失败：$e');
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  void _delayTestSmartGroup() {
+    final group = ref.read(groupsProvider).getGroup(freeVpnSmartGroup);
+    if (group == null || group.all.isEmpty) {
+      return;
+    }
+    unawaited(
+      ref.read(proxiesActionProvider.notifier).delayTestGroups([group]),
+    );
+  }
+
+  Future<void> selectNode(String proxyName) async {
+    ref
+        .read(profilesActionProvider.notifier)
+        .updateCurrentSelectedMap(freeVpnProxyGroup, proxyName);
+    if (!ref.read(isStartProvider)) {
+      await connect();
+      return;
+    }
+    await ref
+        .read(proxiesActionProvider.notifier)
+        .changeProxy(groupName: freeVpnProxyGroup, proxyName: proxyName);
+    if (proxyName == freeVpnSmartGroup) {
+      _delayTestSmartGroup();
+    }
+  }
+
+  Future<void> setGlobalMode(bool global) async {
+    final mode = global ? Mode.global : Mode.rule;
+    if (ref.read(patchClashConfigProvider).mode == mode) {
+      return;
+    }
+    ref.read(setupActionProvider.notifier).changeMode(mode);
+    ref
+        .read(proxiesActionProvider.notifier)
+        .updateCurrentGroupName(freeVpnProxyGroup);
+    if (global) {
+      await _ensureSelection();
+    }
+  }
+
+  Future<void> redeem(String code) async {
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      final user = await _client.redeem(code);
+      state = state.copyWith(user: user, email: user.email);
+      final synced = await syncConfig(force: true, applyIfConnected: true);
+      if (synced) {
+        state = state.copyWith(message: '兑换成功');
+      }
+    } on FreeVpnApiException catch (e) {
+      await _handleAuthError(e);
+      state = state.copyWith(message: e.message);
+      rethrow;
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  Future<void> reportTrafficNow() async {
+    if (!state.isLoggedIn) {
+      return;
+    }
+    try {
+      final onlyProxy = ref.read(
+        appSettingProvider.select((setting) => setting.onlyStatisticsProxy),
+      );
+      Traffic total;
+      try {
+        total = await ref
+            .read(coreHandlerProvider)
+            .getTotalTraffic(onlyProxy);
+      } catch (_) {
+        total = ref.read(totalTrafficProvider);
+      }
+      final totals = await _reporter.report(_client, total);
+      state = state.copyWith(
+        traffic: totals ?? state.traffic,
+        unreportedUp: _reporter.pendingUp,
+        unreportedDown: _reporter.pendingDown,
+      );
+    } on FreeVpnApiException catch (e) {
+      await _handleAuthError(e);
+    } catch (_) {}
+  }
+
+  Future<void> logout() async {
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      await reportTrafficNow();
+      await _stopCore();
+    } finally {
+      _configTimer?.cancel();
+      _trafficTimer?.cancel();
+      _pendingConfig = null;
+      _reporter.reset();
+      await _client.logout();
+      state = const FreeVpnState(status: FreeVpnAuthStatus.loggedOut);
+    }
+  }
+}

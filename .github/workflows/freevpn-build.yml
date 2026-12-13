@@ -1,0 +1,342 @@
+# FreeVPN test builds (Android arm64 APK + Windows x64 installer/portable).
+#
+# Manual only: Actions tab -> "FreeVPN build" -> Run workflow. The optional
+# api_base_url input is baked into the app as the FREEVPN_API_BASE_URL
+# dart-define (see the "Inject FREEVPN_API_BASE_URL" step); leave the
+# placeholder default until the backend has a real HTTPS address.
+#
+# This is a modified FlClash (GPL-3.0). Distributing these binaries requires
+# making the corresponding source available under GPL-3.0: keep this
+# repository public (or publish the exact source alongside every download).
+# No subscription URL or token belongs in this workflow or in the client;
+# nodes are served by the backend after login.
+#
+# Versions mirror the upstream build.yaml release job: Flutter 3.50.1,
+# Go 1.27.1, NDK r28c. Packaging reuses tool/package.dart so artifact
+# naming, the Inno Setup installer and the portable zip stay upstream's.
+
+name: FreeVPN build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Backend API base URL baked into the app (FREEVPN_API_BASE_URL)'
+        required: false
+        default: 'https://api.example.com'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freevpn-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  GO_VERSION: '1.27.1'
+  NDK_VERSION: r28c
+  # Passed to the build through the environment only, never interpolated
+  # into a shell script.
+  FREEVPN_API_BASE_URL: ${{ inputs.api_base_url || 'https://api.example.com' }}
+
+jobs:
+  android:
+    name: Android arm64 APK
+    runs-on: ubuntu-latest
+    steps:
+      # .gitmodules uses SSH URLs (git@github.com:...), which fail on
+      # GitHub runners without a key. Check out without submodules, rewrite
+      # SSH to HTTPS, then initialise submodules manually.
+      - name: Checkout (no submodules yet)
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Rewrite submodule SSH URLs to HTTPS and init submodules
+        shell: bash
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git submodule update --init --recursive
+          git submodule status --recursive
+
+      # Same pinned bundle the upstream release job fetches: the Go core
+      # embeds it and Dart loads it for TLS roots.
+      - name: Fetch CA certificates
+        shell: bash
+        env:
+          CA_BUNDLE: cacert-2026-09-25.pem
+          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+        run: |
+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+
+      # tool/package.dart takes no --dart-define passthrough: it writes
+      # env.json (APP_ENV, RELEASE_TAG) and builds with
+      # --dart-define-from-file=env.json. So add FREEVPN_API_BASE_URL to
+      # that map from the environment, in the runner checkout only. The
+      # step fails loudly if upstream buildDefines() changes shape, rather
+      # than silently shipping the placeholder URL.
+      - name: Inject FREEVPN_API_BASE_URL into package defines (runner only)
+        shell: bash
+        run: |
+          # windows-2022 Git Bash may resolve python3 to the Store stub;
+          # probe for an interpreter that actually runs.
+          if python3 -c 'import sys' >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" - <<'PYEOF'
+          import pathlib, sys
+          path = pathlib.Path('tool/package.dart')
+          src = path.read_text()
+          old = "return {'APP_ENV': env, 'RELEASE_TAG': ?tag};"
+          new = (
+              "return {\n"
+              "    'APP_ENV': env,\n"
+              "    'RELEASE_TAG': ?tag,\n"
+              "    'FREEVPN_API_BASE_URL':\n"
+              "        Platform.environment['FREEVPN_API_BASE_URL'] ??\n"
+              "        'https://api.example.com',\n"
+              "  };"
+          )
+          if old not in src:
+              sys.exit('buildDefines() shape changed; update freevpn-build.yml')
+          path.write_text(src.replace(old, new, 1))
+          print('patched buildDefines() to include FREEVPN_API_BASE_URL')
+          PYEOF
+          grep -A6 "Map<String, String> buildDefines" tool/package.dart
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: freevpn-android
+          workspaces: plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Setup NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+          link-to-sdk: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install dependencies
+        run: |
+          flutter --version
+          flutter pub get
+
+      # No keystore secrets: android/app/build.gradle.kts falls back to
+      # debug signing (applicationIdSuffix ".dev") when keystore.jks and
+      # the local.properties passwords are absent, which is fine for test
+      # installs. For a real release, add the upstream "Setup Android
+      # Signing" step with KEYSTORE/KEY_ALIAS/STORE_PASSWORD/KEY_PASSWORD
+      # secrets; note a debug-signed build cannot upgrade a release-signed
+      # install (or vice versa) without uninstalling first.
+      # `dart tool/package.dart`, not `dart run`: the latter would run
+      # every build hook for this runner first (upstream comment).
+      - name: Build arm64 APK (release, debug-signed)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: dart tool/package.dart android --arch arm64 --targets apk -v
+
+      - name: Rename APK and write summary
+        shell: bash
+        run: |
+          ls -la dist/
+          apk=$(ls dist/*.apk)
+          test "$(echo "$apk" | wc -l)" = 1
+          cp "$apk" FreeVPN-android-arm64.apk
+          echo "Built $apk -> FreeVPN-android-arm64.apk"
+          echo "env.json baked into the build:"
+          cat env.json
+          {
+            echo "## FreeVPN Android arm64"
+            echo ""
+            echo "- API base URL: \`$FREEVPN_API_BASE_URL\`"
+            echo "- Signing: debug key (test build, applicationId suffix \`.dev\`)"
+            echo "- Artifact: \`FreeVPN-android-arm64.apk\` (upstream name: \`$apk\`)"
+            echo ""
+            echo "GPL-3.0: this is a modified FlClash. Distributing this binary"
+            echo "requires making the corresponding source available; keep the"
+            echo "repository public or publish the exact source with the download."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeVPN-android-arm64
+          path: FreeVPN-android-arm64.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 installer + portable
+    runs-on: windows-2022
+    steps:
+      - name: Enable git long paths
+        run: git config --global core.longpaths true
+
+      # Same SSH-to-HTTPS submodule rewrite as the Android job.
+      - name: Checkout (no submodules yet)
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Rewrite submodule SSH URLs to HTTPS and init submodules
+        shell: bash
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git submodule update --init --recursive
+          git submodule status --recursive
+
+      - name: Fetch CA certificates
+        shell: bash
+        env:
+          CA_BUNDLE: cacert-2026-09-25.pem
+          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
+        run: |
+          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+
+      # See the Android job: package.dart has no dart-define passthrough,
+      # so FREEVPN_API_BASE_URL joins env.json via this runner-only patch.
+      - name: Inject FREEVPN_API_BASE_URL into package defines (runner only)
+        shell: bash
+        run: |
+          # windows-2022 Git Bash may resolve python3 to the Store stub;
+          # probe for an interpreter that actually runs.
+          if python3 -c 'import sys' >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" - <<'PYEOF'
+          import pathlib, sys
+          path = pathlib.Path('tool/package.dart')
+          src = path.read_text()
+          old = "return {'APP_ENV': env, 'RELEASE_TAG': ?tag};"
+          new = (
+              "return {\n"
+              "    'APP_ENV': env,\n"
+              "    'RELEASE_TAG': ?tag,\n"
+              "    'FREEVPN_API_BASE_URL':\n"
+              "        Platform.environment['FREEVPN_API_BASE_URL'] ??\n"
+              "        'https://api.example.com',\n"
+              "  };"
+          )
+          if old not in src:
+              sys.exit('buildDefines() shape changed; update freevpn-build.yml')
+          path.write_text(src.replace(old, new, 1))
+          print('patched buildDefines() to include FREEVPN_API_BASE_URL')
+          PYEOF
+          grep -A6 "Map<String, String> buildDefines" tool/package.dart
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: freevpn-windows
+          workspaces: |
+            services/helper
+            plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      # Upstream installs neither tool: windows-2022 runners ship Inno
+      # Setup 6 (package.dart looks in "C:\Program Files (x86)\Inno
+      # Setup 6", then INNO_SETUP_PATH, then PATH), and the Go core builds
+      # with CGO_ENABLED=0 so no MinGW-w64 GCC is required. Verify Inno
+      # Setup and install it only if the runner image drops it; report
+      # gcc presence without failing on it.
+      - name: Verify Inno Setup 6 (install if missing)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup 6 ISCC.exe not found at $iscc"
+          }
+          Write-Host "Inno Setup: $iscc"
+          $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+          if ($gcc) { gcc --version | Select-Object -First 1 }
+          else { Write-Host "gcc not on PATH (not required: Go core uses CGO_ENABLED=0)" }
+
+      - name: Install dependencies
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Build Windows release (installer exe + portable zip)
+        run: dart tool/package.dart windows --targets exe,zip -v
+
+      - name: Rename artifacts and write summary
+        shell: bash
+        run: |
+          ls -la dist/
+          exe=$(ls dist/*.exe)
+          zip=$(ls dist/*.zip)
+          test "$(echo "$exe" | wc -l)" = 1
+          test "$(echo "$zip" | wc -l)" = 1
+          cp "$exe" FreeVPN-windows-x64-setup.exe
+          cp "$zip" FreeVPN-windows-x64-portable.zip
+          echo "Built $exe -> FreeVPN-windows-x64-setup.exe"
+          echo "Built $zip -> FreeVPN-windows-x64-portable.zip"
+          echo "env.json baked into the build:"
+          cat env.json
+          {
+            echo "## FreeVPN Windows x64"
+            echo ""
+            echo "- API base URL: \`$FREEVPN_API_BASE_URL\`"
+            echo "- Artifacts: \`FreeVPN-windows-x64-setup.exe\` (upstream name: \`$exe\`),"
+            echo "  \`FreeVPN-windows-x64-portable.zip\` (upstream name: \`$zip\`)"
+            echo "- Unsigned: SmartScreen will warn on first run (More info -> Run anyway)."
+            echo ""
+            echo "GPL-3.0: this is a modified FlClash. Distributing these binaries"
+            echo "requires making the corresponding source available; keep the"
+            echo "repository public or publish the exact source with the download."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeVPN-windows-x64
+          path: |
+            FreeVPN-windows-x64-setup.exe
+            FreeVPN-windows-x64-portable.zip
+          if-no-files-found: error

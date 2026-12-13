@@ -1,0 +1,507 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// FreeVPN backend client.
+const freeVpnApiBaseUrl = String.fromEnvironment(
+  'FREEVPN_API_BASE_URL',
+  defaultValue: 'https://api.example.com',
+);
+
+/// Placeholder product name until the brand is decided.
+const freeVpnAppName = 'FreeVPN';
+
+enum FreeVpnTier { free, premium }
+
+enum FreeVpnSelectionMode { auto, manual }
+
+class FreeVpnUser {
+  const FreeVpnUser({
+    required this.id,
+    required this.email,
+    required this.tier,
+    this.premiumUntil,
+    this.deviceLimit = 3,
+  });
+
+  final int id;
+  final String email;
+  final FreeVpnTier tier;
+  final DateTime? premiumUntil;
+  final int deviceLimit;
+
+  bool get isPremium => tier == FreeVpnTier.premium;
+
+  factory FreeVpnUser.fromJson(Map<String, Object?> json) {
+    return FreeVpnUser(
+      id: _asInt(json['id']),
+      email: _asString(json['email']),
+      tier: json['tier'] == 'premium'
+          ? FreeVpnTier.premium
+          : FreeVpnTier.free,
+      premiumUntil: DateTime.tryParse(_asString(json['premium_until'])),
+      deviceLimit: _asInt(json['device_limit'], fallback: 3),
+    );
+  }
+}
+
+class FreeVpnAd {
+  const FreeVpnAd({
+    required this.id,
+    required this.title,
+    required this.imageUrl,
+    required this.linkUrl,
+    required this.placement,
+    this.weight = 1,
+  });
+
+  final int id;
+  final String title;
+  final String imageUrl;
+  final String linkUrl;
+
+  /// `banner` or `interstitial`, as configured in the admin console.
+  final String placement;
+  final int weight;
+
+  bool get isBanner => placement == 'banner';
+  bool get isInterstitial => placement == 'interstitial';
+
+  factory FreeVpnAd.fromJson(Map<String, Object?> json) {
+    return FreeVpnAd(
+      id: _asInt(json['id']),
+      title: _asString(json['title']),
+      imageUrl: _asString(json['image_url']),
+      linkUrl: _asString(json['link_url']),
+      placement: _asString(json['placement'], fallback: 'banner'),
+      weight: _asInt(json['weight'], fallback: 1),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'image_url': imageUrl,
+    'link_url': linkUrl,
+    'placement': placement,
+    'weight': weight,
+  };
+}
+
+/// A node the UI may show (premium only; free users get none).
+class FreeVpnNodeInfo {
+  const FreeVpnNodeInfo({
+    required this.id,
+    required this.name,
+    required this.tier,
+    this.enabled = true,
+    this.sortOrder = 0,
+  });
+
+  final int id;
+  final String name;
+  final String tier;
+  final bool enabled;
+  final int sortOrder;
+
+  factory FreeVpnNodeInfo.fromJson(Map<String, Object?> json) {
+    return FreeVpnNodeInfo(
+      id: _asInt(json['id']),
+      name: _asString(json['name']),
+      tier: _asString(json['tier'], fallback: 'free'),
+      enabled: _asBool(json['enabled'], fallback: true),
+      sortOrder: _asInt(json['sort_order']),
+    );
+  }
+}
+
+/// Account traffic totals (bytes); zero until the backend sends them.
+class FreeVpnTrafficTotals {
+  const FreeVpnTrafficTotals({
+    this.todayUp = 0,
+    this.todayDown = 0,
+    this.totalUp = 0,
+    this.totalDown = 0,
+  });
+
+  final int todayUp;
+  final int todayDown;
+  final int totalUp;
+  final int totalDown;
+
+  int get todayTotal => todayUp + todayDown;
+  int get grandTotal => totalUp + totalDown;
+  bool get isEmpty => grandTotal == 0 && todayTotal == 0;
+
+  factory FreeVpnTrafficTotals.fromJson(Map<String, Object?> json) {
+    int pick(List<String> keys) {
+      for (final key in keys) {
+        if (json.containsKey(key)) return _asInt(json[key]);
+      }
+      return 0;
+    }
+
+    return FreeVpnTrafficTotals(
+      todayUp: pick(['today_up', 'today_upload', 'day_up']),
+      todayDown: pick(['today_down', 'today_download', 'day_down']),
+      totalUp: pick(['total_up', 'total_upload', 'up_total', 'upload_total']),
+      totalDown: pick([
+        'total_down',
+        'total_download',
+        'down_total',
+        'download_total',
+      ]),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'today_up': todayUp,
+    'today_down': todayDown,
+    'total_up': totalUp,
+    'total_down': totalDown,
+  };
+}
+
+class FreeVpnClientConfig {
+  const FreeVpnClientConfig({
+    required this.configVersion,
+    required this.tier,
+    required this.selectionMode,
+    required this.canChooseNode,
+    required this.ads,
+    required this.nodes,
+    required this.nodeCount,
+    required this.clashConfigYaml,
+    this.traffic = const FreeVpnTrafficTotals(),
+  });
+
+  final int configVersion;
+  final FreeVpnTier tier;
+  final FreeVpnSelectionMode selectionMode;
+  final bool canChooseNode;
+
+  /// Always empty for premium users (server-side, not a UI decision).
+  final List<FreeVpnAd> ads;
+  final List<FreeVpnNodeInfo> nodes;
+  final int nodeCount;
+
+  /// Complete Mihomo YAML; save as a local file-type profile.
+  final String clashConfigYaml;
+
+  final FreeVpnTrafficTotals traffic;
+
+  bool get isPremium => tier == FreeVpnTier.premium;
+  bool get showAds => ads.isNotEmpty;
+
+  factory FreeVpnClientConfig.fromJson(Map<String, Object?> json) {
+    return FreeVpnClientConfig(
+      configVersion: _asInt(json['config_version']),
+      tier: json['tier'] == 'premium'
+          ? FreeVpnTier.premium
+          : FreeVpnTier.free,
+      selectionMode: json['selection_mode'] == 'manual'
+          ? FreeVpnSelectionMode.manual
+          : FreeVpnSelectionMode.auto,
+      canChooseNode: _asBool(json['can_choose_node']),
+      ads: _asMapList(json['ads']).map(FreeVpnAd.fromJson).toList(),
+      nodes: _asMapList(json['nodes']).map(FreeVpnNodeInfo.fromJson).toList(),
+      nodeCount: _asInt(json['node_count']),
+      clashConfigYaml: _asString(json['clash_config_yaml']),
+      traffic: FreeVpnTrafficTotals.fromJson(_asMap(json['traffic'])),
+    );
+  }
+
+  /// Offline UI meta; deliberately excludes the YAML credentials.
+  Map<String, Object?> toMetaJson() => {
+    'config_version': configVersion,
+    'tier': isPremium ? 'premium' : 'free',
+    'selection_mode': selectionMode == FreeVpnSelectionMode.manual
+        ? 'manual'
+        : 'auto',
+    'can_choose_node': canChooseNode,
+    'ads': ads.map((ad) => ad.toJson()).toList(),
+    'node_count': nodeCount,
+    'traffic': traffic.toJson(),
+  };
+}
+
+/// Fresh config, or notModified when the ETag still matches (304).
+class FreeVpnConfigResult {
+  const FreeVpnConfigResult({this.config, this.notModified = false});
+
+  final FreeVpnClientConfig? config;
+  final bool notModified;
+}
+
+class FreeVpnApiException implements Exception {
+  const FreeVpnApiException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  /// Token missing/expired: send the user to the login page.
+  bool get isUnauthorized => statusCode == 401;
+
+  /// Account disabled by an admin: show a notice, do not retry.
+  bool get isForbidden => statusCode == 403;
+
+  @override
+  String toString() => 'FreeVpnApiException($statusCode): $message';
+}
+
+class FreeVpnBackendClient {
+  FreeVpnBackendClient({Dio? dio, String baseUrl = freeVpnApiBaseUrl})
+    : _dio = dio ?? _createDio(baseUrl);
+
+  final Dio _dio;
+
+  static const _tokenKey = 'freevpn.token';
+  static const _emailKey = 'freevpn.email';
+  static const _etagKey = 'freevpn.config_etag';
+  static const _metaKey = 'freevpn.config_meta';
+
+  /// API traffic goes DIRECT, never through the VPN core.
+  static Dio _createDio(String baseUrl) {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: {'User-Agent': '$freeVpnAppName/1.0'},
+      ),
+    );
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        client.findProxy = (_) => 'DIRECT';
+        client.badCertificateCallback = (_, _, _) => false;
+        return client;
+      },
+    );
+    return dio;
+  }
+
+  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  Future<String?> get token async => (await _prefs).getString(_tokenKey);
+
+  Future<bool> get isLoggedIn async {
+    final value = await token;
+    return value != null && value.isNotEmpty;
+  }
+
+  Future<String?> get savedEmail async =>
+      (await _prefs).getString(_emailKey);
+
+  Future<FreeVpnUser> register(String email, String password) {
+    return _auth('/api/auth/register', email, password);
+  }
+
+  Future<FreeVpnUser> login(String email, String password) {
+    return _auth('/api/auth/login', email, password);
+  }
+
+  Future<FreeVpnUser> _auth(String path, String email, String password) async {
+    final data = await _requestJson(
+      'POST',
+      path,
+      body: {'email': email.trim(), 'password': password},
+      authenticated: false,
+    );
+    final newToken = _asString(data['token']);
+    if (newToken.isEmpty) {
+      throw const FreeVpnApiException('服务器没有返回登录令牌');
+    }
+    final prefs = await _prefs;
+    await prefs.setString(_tokenKey, newToken);
+    await prefs.setString(_emailKey, email.trim());
+    // A different account must not reuse the previous account's ETag,
+    // or it could get a 304 for a config it never received.
+    await prefs.remove(_etagKey);
+    await prefs.remove(_metaKey);
+    return FreeVpnUser.fromJson(_asMap(data['user']));
+  }
+
+  Future<void> logout() async {
+    final prefs = await _prefs;
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_etagKey);
+    await prefs.remove(_metaKey);
+  }
+
+  Future<FreeVpnUser> me() async {
+    final data = await _requestJson('GET', '/api/client/me');
+    return FreeVpnUser.fromJson(_asMap(data['user'] ?? data));
+  }
+
+  /// Redeem an activation code; then fetchConfig(force: true).
+  Future<FreeVpnUser> redeem(String code) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/client/redeem',
+      body: {'code': code.trim()},
+    );
+    return FreeVpnUser.fromJson(_asMap(data['user'] ?? data));
+  }
+
+  /// Report traffic deltas (bytes); null until the backend supports it.
+  Future<FreeVpnTrafficTotals?> reportTraffic(
+    int upDelta,
+    int downDelta,
+  ) async {
+    if (upDelta <= 0 && downDelta <= 0) return null;
+    try {
+      final data = await _requestJson(
+        'POST',
+        '/api/client/traffic/report',
+        body: {'up_delta': upDelta, 'down_delta': downDelta},
+      );
+      final traffic = _asMap(data['traffic']);
+      return traffic.isEmpty
+          ? null
+          : FreeVpnTrafficTotals.fromJson(traffic);
+    } on FreeVpnApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  /// Fetch config with ETag caching; 304 keeps the applied profile.
+  Future<FreeVpnConfigResult> fetchConfig({bool force = false}) async {
+    final prefs = await _prefs;
+    final etag = force ? null : prefs.getString(_etagKey);
+    final response = await _rawRequest(
+      'GET',
+      '/api/client/config',
+      headers: {if (etag != null && etag.isNotEmpty) 'If-None-Match': etag},
+      allowNotModified: true,
+    );
+    if (response.statusCode == 304) {
+      return const FreeVpnConfigResult(notModified: true);
+    }
+    final config = FreeVpnClientConfig.fromJson(_asMap(response.data));
+    final newEtag = response.headers.value('etag');
+    if (newEtag != null && newEtag.isNotEmpty) {
+      await prefs.setString(_etagKey, newEtag);
+    } else {
+      await prefs.remove(_etagKey);
+    }
+    await prefs.setString(_metaKey, json.encode(config.toMetaJson()));
+    return FreeVpnConfigResult(config: config);
+  }
+
+  /// Last known config meta for offline home-screen display.
+  Future<FreeVpnClientConfig?> cachedConfigMeta() async {
+    final raw = (await _prefs).getString(_metaKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      return FreeVpnClientConfig.fromJson(
+        decoded.map((key, value) => MapEntry(key.toString(), value)),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, Object?>> _requestJson(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    bool authenticated = true,
+  }) async {
+    final response = await _rawRequest(
+      method,
+      path,
+      body: body,
+      authenticated: authenticated,
+    );
+    return _asMap(response.data);
+  }
+
+  Future<Response<Object?>> _rawRequest(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    Map<String, String> headers = const {},
+    bool authenticated = true,
+    bool allowNotModified = false,
+  }) async {
+    final allHeaders = <String, String>{...headers};
+    if (authenticated) {
+      final value = await token;
+      if (value == null || value.isEmpty) {
+        throw const FreeVpnApiException('请先登录', statusCode: 401);
+      }
+      allHeaders['Authorization'] = 'Bearer $value';
+    }
+    try {
+      return await _dio.request<Object?>(
+        path,
+        data: body,
+        options: Options(
+          method: method,
+          headers: allHeaders,
+          responseType: ResponseType.json,
+          validateStatus: (status) =>
+              status != null &&
+              (status < 400 || (allowNotModified && status == 304)),
+        ),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401) {
+        // Dead token: drop it so the UI falls back to login instead of
+        // retrying forever.
+        await (await _prefs).remove(_tokenKey);
+      }
+      throw FreeVpnApiException(
+        _errorMessage(e.response?.data) ??
+            (status == null ? '网络连接失败，请检查网络后重试' : '请求失败（$status）'),
+        statusCode: status,
+      );
+    }
+  }
+
+  static String? _errorMessage(Object? data) {
+    if (data is Map) {
+      final message = data['error'] ?? data['message'];
+      if (message is String && message.isNotEmpty) return message;
+    }
+    return null;
+  }
+}
+
+Map<String, Object?> _asMap(Object? value) {
+  if (value is Map) {
+    return value.map((key, item) => MapEntry(key.toString(), item));
+  }
+  return const {};
+}
+
+List<Map<String, Object?>> _asMapList(Object? value) {
+  if (value is List) {
+    return value.whereType<Map>().map(_asMap).toList();
+  }
+  return const [];
+}
+
+String _asString(Object? value, {String fallback = ''}) {
+  return value is String && value.isNotEmpty ? value : fallback;
+}
+
+int _asInt(Object? value, {int fallback = 0}) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+bool _asBool(Object? value, {bool fallback = false}) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  return fallback;
+}
