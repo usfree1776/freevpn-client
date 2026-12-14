@@ -76,7 +76,12 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
     return Scaffold(
       title: '我的',
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          context.contentTopPadding,
+          20,
+          24 + context.bottomInset,
+        ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
