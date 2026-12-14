@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _batteryPromptShownKey = 'freevpn_battery_prompt_shown';
 
-const _batteryGuideText =
+const freeVpnBatteryGuideText =
     '为了让 VPN 在后台长期稳定运行、不被系统杀掉，请允许本应用忽略电池优化。\n\n'
     '点「去设置」后选择允许即可。\n\n'
     '部分国产手机还需要手动开：\n'
@@ -25,7 +25,7 @@ Future<void> showFreeVpnBatteryGuide({
   }
   final go = await dialogs.showMessage(
     title: '后台运行设置',
-    message: const TextSpan(text: _batteryGuideText),
+    message: const TextSpan(text: freeVpnBatteryGuideText),
     confirmText: '去设置',
     cancelText: '以后再说',
   );

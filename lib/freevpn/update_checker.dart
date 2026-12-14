@@ -15,7 +15,7 @@ enum FreeVpnUpdateDecision { none, optional, forced }
 /// Kept as a constant because Android split-per-ABI builds add an
 /// ABI offset to the installed versionCode (arm64: +2000), which
 /// would corrupt the comparison. Bump together with pubspec.
-const freeVpnBuildNumber = 2026121401;
+const freeVpnBuildNumber = 2026121402;
 
 /// What the UI should do with a server answer. The server decides
 /// [FreeVpnUpdateInfo.hasUpdate], but a latest build that is not

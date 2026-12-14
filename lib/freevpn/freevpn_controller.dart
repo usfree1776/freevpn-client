@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend_client.dart';
 import 'battery_prompt.dart';
+import 'boot_auto_connect.dart';
 import 'device_reporter.dart';
 import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
@@ -57,6 +58,7 @@ class FreeVpnState {
     this.refreshingNodes = false,
     this.selectionMode = FreeVpnSelectionMode.auto,
     this.manualNode,
+    this.bootAutoConnect = false,
   });
 
   final FreeVpnAuthStatus status;
@@ -87,6 +89,9 @@ class FreeVpnState {
   final FreeVpnSelectionMode selectionMode;
   final String? manualNode;
 
+  /// Android: connect automatically after boot. Default off.
+  final bool bootAutoConnect;
+
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
   List<FreeVpnAd> get ads => config?.ads ?? const [];
@@ -111,6 +116,7 @@ class FreeVpnState {
     FreeVpnSelectionMode? selectionMode,
     String? manualNode,
     bool clearManualNode = false,
+    bool? bootAutoConnect,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -129,6 +135,7 @@ class FreeVpnState {
       refreshingNodes: refreshingNodes ?? this.refreshingNodes,
       selectionMode: selectionMode ?? this.selectionMode,
       manualNode: clearManualNode ? null : manualNode ?? this.manualNode,
+      bootAutoConnect: bootAutoConnect ?? this.bootAutoConnect,
     );
   }
 }
@@ -150,6 +157,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
   bool _syncing = false;
   bool _reguesting = false;
   bool _selectionLoaded = false;
+  bool _autoConnectPending = false;
 
   @override
   FreeVpnState build() {
@@ -200,6 +208,8 @@ class FreeVpnController extends Notifier<FreeVpnState>
       return;
     }
     _initialized = true;
+    listenFreeVpnAutoConnectRequests(() => unawaited(_connectFromRequest()));
+    state = state.copyWith(bootAutoConnect: await loadFreeVpnBootAutoConnect());
     await _loadSelection();
     if (ref.read(patchClashConfigProvider).mode == Mode.direct) {
       ref.read(setupActionProvider.notifier).changeMode(Mode.rule);
@@ -230,6 +240,30 @@ class FreeVpnController extends Notifier<FreeVpnState>
     unawaited(refreshMe());
     unawaited(syncConfig().whenComplete(_startDeviceHeartbeat));
     unawaited(maybeShowFreeVpnUpdatePrompt());
+    if (await consumeFreeVpnAutoConnectRequest()) {
+      unawaited(_connectFromRequest());
+    }
+  }
+
+  Future<void> setBootAutoConnect(bool enabled) async {
+    state = state.copyWith(bootAutoConnect: enabled);
+    try {
+      await saveFreeVpnBootAutoConnect(enabled);
+    } catch (_) {}
+  }
+
+  /// Boot-failure notification tap: reuse the normal connect flow,
+  /// which syncs config, pings for the fastest node and prompts for
+  /// VPN permission when it was never granted.
+  Future<void> _connectFromRequest() async {
+    if (!state.isLoggedIn) {
+      _autoConnectPending = true;
+      return;
+    }
+    if (ref.read(isStartProvider)) {
+      return;
+    }
+    await connect();
   }
 
   void _startConfigTimer() {
@@ -307,6 +341,10 @@ class FreeVpnController extends Notifier<FreeVpnState>
       _startConfigTimer();
       await syncConfig(force: true);
       _startDeviceHeartbeat();
+      if (_autoConnectPending || await consumeFreeVpnAutoConnectRequest()) {
+        _autoConnectPending = false;
+        unawaited(_connectFromRequest());
+      }
       unawaited(maybeShowFreeVpnUpdatePrompt());
     } on FreeVpnApiException catch (e) {
       state = state.copyWith(
@@ -1199,6 +1237,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         status: FreeVpnAuthStatus.loggedOut,
         selectionMode: state.selectionMode,
         manualNode: state.manualNode,
+        bootAutoConnect: state.bootAutoConnect,
       );
     }
   }

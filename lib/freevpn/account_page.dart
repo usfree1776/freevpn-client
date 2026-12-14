@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
 import 'battery_prompt.dart';
+import 'boot_auto_connect.dart';
 import 'freevpn_controller.dart';
 import 'traffic_reporter.dart';
 import 'update_checker.dart';
@@ -41,6 +43,35 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
         setState(() => _version = current.version);
       }
     } catch (_) {}
+  }
+
+  Future<void> _setBootAutoConnect(bool enabled) async {
+    await ref
+        .read(freeVpnControllerProvider.notifier)
+        .setBootAutoConnect(enabled);
+    if (!enabled || !mounted) {
+      return;
+    }
+    final granted = await freeVpnVpnPermissionGranted();
+    if (!mounted) {
+      return;
+    }
+    if (!granted) {
+      await dialogs.showMessage(
+        title: '开机自动连接',
+        message: const TextSpan(
+          text:
+              '还差一步：系统还没有给本应用 VPN 授权，开机时无法自动连接。'
+              '请先回首页手动连接成功一次，授权后开机自动连接才会生效。',
+        ),
+        confirmText: '知道了',
+      );
+      return;
+    }
+    await showFreeVpnBootGuide(
+      onRequestBattery: () =>
+          ref.read(batteryOptimizationIgnoredProvider.notifier).request(),
+    );
   }
 
   Future<void> _checkUpdate() async {
@@ -183,6 +214,37 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                       : () => unawaited(controller.syncConfig(force: true)),
                   child: const Text('刷新配置'),
                 ),
+                if (system.isAndroid) ...[
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            const Text('开机自动连接'),
+                            Text(
+                              '手机开机后自动连接 VPN（使用上次的路由模式和节点）。'
+                              '需先手动连接成功一次，并允许自启动和后台运行。',
+                              style: AppTextStyle.footnote
+                                  .of(context)
+                                  .copyWith(
+                                    color: context.colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: state.bootAutoConnect,
+                        semanticLabel: '开机自动连接',
+                        onChanged: (value) =>
+                            unawaited(_setBootAutoConnect(value)),
+                      ),
+                    ],
+                  ),
+                ],
                 TextButton(
                   onPressed: () => unawaited(
                     showFreeVpnBatteryGuide(

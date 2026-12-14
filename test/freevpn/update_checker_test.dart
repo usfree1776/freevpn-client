@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _currentCode = 2026121401;
+const _currentCode = freeVpnBuildNumber;
 
 FreeVpnUpdateInfo _info({
   bool hasUpdate = true,
@@ -119,7 +119,7 @@ void main() {
     test('below the supported floor is forced even when optional', () {
       expect(
         freeVpnUpdateDecision(
-          _info(minSupportedVersionCode: 2026121402),
+          _info(minSupportedVersionCode: _currentCode + 1),
           _currentCode,
         ),
         FreeVpnUpdateDecision.forced,
