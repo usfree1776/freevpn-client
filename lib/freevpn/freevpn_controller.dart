@@ -13,6 +13,7 @@ import 'battery_prompt.dart';
 import 'device_reporter.dart';
 import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
+import 'update_ui.dart';
 
 const freeVpnProxyGroup = 'PROXY';
 
@@ -228,6 +229,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     _startConfigTimer();
     unawaited(refreshMe());
     unawaited(syncConfig().whenComplete(_startDeviceHeartbeat));
+    unawaited(maybeShowFreeVpnUpdatePrompt());
   }
 
   void _startConfigTimer() {
@@ -305,6 +307,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
       _startConfigTimer();
       await syncConfig(force: true);
       _startDeviceHeartbeat();
+      unawaited(maybeShowFreeVpnUpdatePrompt());
     } on FreeVpnApiException catch (e) {
       state = state.copyWith(
         busy: false,

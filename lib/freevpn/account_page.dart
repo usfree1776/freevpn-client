@@ -9,6 +9,8 @@ import 'backend_client.dart';
 import 'battery_prompt.dart';
 import 'freevpn_controller.dart';
 import 'traffic_reporter.dart';
+import 'update_checker.dart';
+import 'update_ui.dart';
 
 class FreeVpnAccountPage extends ConsumerStatefulWidget {
   const FreeVpnAccountPage({super.key});
@@ -20,13 +22,39 @@ class FreeVpnAccountPage extends ConsumerStatefulWidget {
 class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
   final _codeController = TextEditingController();
   String? _error;
+  String? _version;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(freeVpnControllerProvider.notifier).refreshMe());
+      unawaited(_loadVersion());
     });
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final current = await FreeVpnUpdateChecker().currentVersion();
+      if (mounted) {
+        setState(() => _version = current.version);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _checkUpdate() async {
+    if (_checkingUpdate) {
+      return;
+    }
+    setState(() => _checkingUpdate = true);
+    try {
+      await checkFreeVpnUpdateManually();
+    } finally {
+      if (mounted) {
+        setState(() => _checkingUpdate = false);
+      }
+    }
   }
 
   @override
@@ -179,6 +207,14 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                       ? null
                       : () => unawaited(controller.logout()),
                   child: const Text('退出登录'),
+                ),
+                const Divider(height: 1),
+                _InfoRow(label: '版本', value: _version ?? '-'),
+                TextButton(
+                  onPressed: _checkingUpdate
+                      ? null
+                      : () => unawaited(_checkUpdate()),
+                  child: Text(_checkingUpdate ? '检查中…' : '检查更新'),
                 ),
               ],
             ),

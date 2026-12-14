@@ -247,6 +247,50 @@ class FreeVpnClientConfig {
   };
 }
 
+/// Console-managed release state for one platform, from
+/// `GET /api/client/update`. Version codes are the date-based build
+/// numbers (yyyymmdd + sequence) and are the only ordering that
+/// matters; version names are display strings.
+class FreeVpnUpdateInfo {
+  const FreeVpnUpdateInfo({
+    required this.platform,
+    required this.currentVersionCode,
+    required this.latestVersion,
+    required this.latestVersionCode,
+    required this.hasUpdate,
+    required this.forceUpdate,
+    required this.downloadUrl,
+    required this.changelog,
+    required this.minSupportedVersionCode,
+  });
+
+  final String platform;
+  final int currentVersionCode;
+  final String latestVersion;
+  final int latestVersionCode;
+  final bool hasUpdate;
+  final bool forceUpdate;
+  final String downloadUrl;
+  final String changelog;
+
+  /// Builds below this must update; 0 means no floor is set.
+  final int minSupportedVersionCode;
+
+  factory FreeVpnUpdateInfo.fromJson(Map<String, Object?> json) {
+    return FreeVpnUpdateInfo(
+      platform: _asString(json['platform']),
+      currentVersionCode: _asInt(json['current_version_code']),
+      latestVersion: _asString(json['latest_version']),
+      latestVersionCode: _asInt(json['latest_version_code']),
+      hasUpdate: _asBool(json['has_update']),
+      forceUpdate: _asBool(json['force_update']),
+      downloadUrl: _asString(json['download_url']),
+      changelog: _asString(json['changelog']),
+      minSupportedVersionCode: _asInt(json['min_supported_version_code']),
+    );
+  }
+}
+
 /// Fresh config, or notModified when the ETag still matches (304).
 class FreeVpnConfigResult {
   const FreeVpnConfigResult({this.config, this.notModified = false});
@@ -544,6 +588,22 @@ class FreeVpnBackendClient {
       if (e.statusCode == 404 || e.statusCode == 405) return null;
       rethrow;
     }
+  }
+
+  /// Release state for [platform] (`android` or `windows`) as seen by
+  /// build [versionCode]. Goes through the same endpoint failover as
+  /// every other call; the token rides along when logged in, but the
+  /// check must also work logged out or with a dead token.
+  Future<FreeVpnUpdateInfo> checkUpdate({
+    required String platform,
+    required int versionCode,
+  }) async {
+    final data = await _requestJson(
+      'GET',
+      '/api/client/update?platform=$platform&version_code=$versionCode',
+      authenticated: await isLoggedIn,
+    );
+    return FreeVpnUpdateInfo.fromJson(data);
   }
 
   Future<bool> reportDevice(Map<String, Object?> device) async {
