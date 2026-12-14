@@ -39,6 +39,7 @@ class FreeVpnUser {
     this.premiumUntil,
     this.deviceLimit = 3,
     this.isGuest = false,
+    this.restored = false,
   });
 
   final int id;
@@ -47,6 +48,10 @@ class FreeVpnUser {
   final DateTime? premiumUntil;
   final int deviceLimit;
   final bool isGuest;
+
+  /// The backend matched this device fingerprint to an existing
+  /// account instead of creating a new one.
+  final bool restored;
 
   bool get isPremium => tier == FreeVpnTier.premium;
 
@@ -58,6 +63,7 @@ class FreeVpnUser {
       premiumUntil: DateTime.tryParse(_asString(json['premium_until'])),
       deviceLimit: _asInt(json['device_limit'], fallback: 3),
       isGuest: _asBool(json['is_guest']),
+      restored: _asBool(json['restored']),
     );
   }
 }
@@ -245,50 +251,6 @@ class FreeVpnClientConfig {
     'node_count': nodeCount,
     'traffic': traffic.toJson(),
   };
-}
-
-/// Console-managed release state for one platform, from
-/// `GET /api/client/update`. Version codes are the date-based build
-/// numbers (yyyymmdd + sequence) and are the only ordering that
-/// matters; version names are display strings.
-class FreeVpnUpdateInfo {
-  const FreeVpnUpdateInfo({
-    required this.platform,
-    required this.currentVersionCode,
-    required this.latestVersion,
-    required this.latestVersionCode,
-    required this.hasUpdate,
-    required this.forceUpdate,
-    required this.downloadUrl,
-    required this.changelog,
-    required this.minSupportedVersionCode,
-  });
-
-  final String platform;
-  final int currentVersionCode;
-  final String latestVersion;
-  final int latestVersionCode;
-  final bool hasUpdate;
-  final bool forceUpdate;
-  final String downloadUrl;
-  final String changelog;
-
-  /// Builds below this must update; 0 means no floor is set.
-  final int minSupportedVersionCode;
-
-  factory FreeVpnUpdateInfo.fromJson(Map<String, Object?> json) {
-    return FreeVpnUpdateInfo(
-      platform: _asString(json['platform']),
-      currentVersionCode: _asInt(json['current_version_code']),
-      latestVersion: _asString(json['latest_version']),
-      latestVersionCode: _asInt(json['latest_version_code']),
-      hasUpdate: _asBool(json['has_update']),
-      forceUpdate: _asBool(json['force_update']),
-      downloadUrl: _asString(json['download_url']),
-      changelog: _asString(json['changelog']),
-      minSupportedVersionCode: _asInt(json['min_supported_version_code']),
-    );
-  }
 }
 
 /// Fresh config, or notModified when the ETag still matches (304).
@@ -480,41 +442,118 @@ class FreeVpnBackendClient {
 
   Future<bool> get isGuest async => (await _prefs).getBool(_guestKey) ?? false;
 
-  Future<FreeVpnUser> register(String email, String password) {
-    return _auth('/api/auth/register', email, password);
+  Future<FreeVpnUser> register(
+    String email,
+    String password, {
+    String? deviceFingerprint,
+  }) {
+    return _auth(
+      '/api/auth/register',
+      email,
+      password,
+      deviceFingerprint: deviceFingerprint,
+    );
   }
 
-  Future<FreeVpnUser> login(String email, String password) {
-    return _auth('/api/auth/login', email, password);
+  Future<FreeVpnUser> login(
+    String email,
+    String password, {
+    String? deviceFingerprint,
+  }) {
+    return _auth(
+      '/api/auth/login',
+      email,
+      password,
+      deviceFingerprint: deviceFingerprint,
+    );
   }
 
-  Future<FreeVpnUser> _auth(String path, String email, String password) async {
+  Future<FreeVpnUser> _auth(
+    String path,
+    String email,
+    String password, {
+    String? deviceFingerprint,
+  }) async {
     final data = await _requestJson(
       'POST',
       path,
-      body: {'email': email.trim(), 'password': password},
+      body: {
+        'email': email.trim(),
+        'password': password,
+        if (deviceFingerprint != null && deviceFingerprint.isNotEmpty)
+          'device_fingerprint': deviceFingerprint,
+      },
       authenticated: false,
     );
     return _persistAuth(data, email: email.trim(), guest: false);
   }
 
   /// One-tap guest account: no typing, token persisted like a login.
-  /// [keepCache] is for silently re-minting a dead guest token: the
-  /// cached config stays usable if the next fetch fails.
-  Future<FreeVpnUser> guest({bool keepCache = false}) async {
+  /// With a known [deviceFingerprint] the backend returns the
+  /// account already bound to this device (`restored: true`) instead
+  /// of creating another guest. [keepCache] is for silently
+  /// re-minting a dead guest token: the cached config stays usable
+  /// if the next fetch fails.
+  Future<FreeVpnUser> guest({
+    bool keepCache = false,
+    String? deviceFingerprint,
+  }) async {
     final data = await _requestJson(
       'POST',
       '/api/client/guest',
+      body: _fingerprintBody(deviceFingerprint),
       authenticated: false,
     );
-    final user = FreeVpnUser.fromJson(_asMap(data['user']));
+    final user = _userFromAuthData(data);
     return _persistAuth(
       data,
       email: user.email,
-      guest: true,
+      guest: user.isGuest || !user.restored,
       user: user,
       keepCache: keepCache,
     );
+  }
+
+  /// Reinstall probe: asks whether [deviceFingerprint] already has
+  /// an account, without creating one (`probe_only`). Returns the
+  /// restored user with its token persisted, or null when the device
+  /// is unknown so the normal login choices can show.
+  Future<FreeVpnUser?> probeRestore({String? deviceFingerprint}) async {
+    if (deviceFingerprint == null || deviceFingerprint.isEmpty) {
+      return null;
+    }
+    final data = await _requestJson(
+      'POST',
+      '/api/client/guest',
+      body: {'device_fingerprint': deviceFingerprint, 'probe_only': true},
+      authenticated: false,
+    );
+    final user = _userFromAuthData(data);
+    if (!user.restored) {
+      return null;
+    }
+    return _persistAuth(
+      data,
+      email: user.email,
+      guest: user.isGuest,
+      user: user,
+    );
+  }
+
+  static Map<String, Object?>? _fingerprintBody(String? deviceFingerprint) {
+    if (deviceFingerprint == null || deviceFingerprint.isEmpty) {
+      return null;
+    }
+    return {'device_fingerprint': deviceFingerprint};
+  }
+
+  /// `restored` rides at the top level of the auth response, next to
+  /// the token, not inside the user object.
+  static FreeVpnUser _userFromAuthData(Map<String, Object?> data) {
+    return FreeVpnUser.fromJson({
+      ..._asMap(data['user']),
+      'restored': data['restored'],
+    });
   }
 
   Future<FreeVpnUser> _persistAuth(
@@ -588,22 +627,6 @@ class FreeVpnBackendClient {
       if (e.statusCode == 404 || e.statusCode == 405) return null;
       rethrow;
     }
-  }
-
-  /// Release state for [platform] (`android` or `windows`) as seen by
-  /// build [versionCode]. Goes through the same endpoint failover as
-  /// every other call; the token rides along when logged in, but the
-  /// check must also work logged out or with a dead token.
-  Future<FreeVpnUpdateInfo> checkUpdate({
-    required String platform,
-    required int versionCode,
-  }) async {
-    final data = await _requestJson(
-      'GET',
-      '/api/client/update?platform=$platform&version_code=$versionCode',
-      authenticated: await isLoggedIn,
-    );
-    return FreeVpnUpdateInfo.fromJson(data);
   }
 
   Future<bool> reportDevice(Map<String, Object?> device) async {

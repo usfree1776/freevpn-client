@@ -21,9 +21,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- In-app update installs the downloaded APK; the system still asks
-         the user to allow installs from this app on first use. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Opt-in 开机自动连接 (off by default); BootReceiver checks the toggle. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

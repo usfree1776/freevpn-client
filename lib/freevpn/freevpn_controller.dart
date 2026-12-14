@@ -11,10 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'backend_client.dart';
 import 'battery_prompt.dart';
 import 'boot_auto_connect.dart';
+import 'device_fingerprint.dart';
 import 'device_reporter.dart';
 import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
-import 'update_ui.dart';
 
 const freeVpnProxyGroup = 'PROXY';
 
@@ -214,7 +214,12 @@ class FreeVpnController extends Notifier<FreeVpnState>
     if (ref.read(patchClashConfigProvider).mode == Mode.direct) {
       ref.read(setupActionProvider.notifier).changeMode(Mode.rule);
     }
-    final loggedIn = await _client.isLoggedIn;
+    var loggedIn = await _client.isLoggedIn;
+    var restored = false;
+    if (!loggedIn) {
+      restored = await _probeRestore();
+      loggedIn = restored;
+    }
     if (!loggedIn) {
       state = state.copyWith(status: FreeVpnAuthStatus.loggedOut);
       unawaited(
@@ -235,13 +240,41 @@ class FreeVpnController extends Notifier<FreeVpnState>
       config: cached,
       traffic: cached?.traffic ?? state.traffic,
       isGuest: guest,
+      message: restored ? '已恢复你的账号' : null,
     );
     _startConfigTimer();
     unawaited(refreshMe());
-    unawaited(syncConfig().whenComplete(_startDeviceHeartbeat));
-    unawaited(maybeShowFreeVpnUpdatePrompt());
+    unawaited(
+      syncConfig().whenComplete(() {
+        _startDeviceHeartbeat();
+        if (restored && state.isLoggedIn) {
+          state = state.copyWith(message: '已恢复你的账号');
+        }
+      }),
+    );
     if (await consumeFreeVpnAutoConnectRequest()) {
       unawaited(_connectFromRequest());
+    }
+  }
+
+  /// First launch with no token and no remembered account (fresh
+  /// install or reinstall): silently ask the backend whether this
+  /// device already has an account. A remembered email means the
+  /// user logged out on purpose, so the login choices must show.
+  /// Any failure falls through to the normal login page.
+  Future<bool> _probeRestore() async {
+    try {
+      final email = await _client.savedEmail;
+      if (email != null && email.isNotEmpty) {
+        return false;
+      }
+      final fingerprint = await FreeVpnDeviceFingerprint.shared.fingerprint();
+      final user = await _client
+          .probeRestore(deviceFingerprint: fingerprint)
+          .timeout(const Duration(seconds: 6));
+      return user != null;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -309,15 +342,25 @@ class FreeVpnController extends Notifier<FreeVpnState>
   }
 
   Future<void> login(String email, String password) async {
-    await _auth(() => _client.login(email, password));
+    final fingerprint = await FreeVpnDeviceFingerprint.shared.fingerprint();
+    await _auth(
+      () => _client.login(email, password, deviceFingerprint: fingerprint),
+    );
   }
 
   Future<void> register(String email, String password) async {
-    await _auth(() => _client.register(email, password));
+    final fingerprint = await FreeVpnDeviceFingerprint.shared.fingerprint();
+    await _auth(
+      () => _client.register(email, password, deviceFingerprint: fingerprint),
+    );
   }
 
   Future<void> guestLogin() async {
-    await _auth(_client.guest, guest: true);
+    final fingerprint = await FreeVpnDeviceFingerprint.shared.fingerprint();
+    await _auth(
+      () => _client.guest(deviceFingerprint: fingerprint),
+      guest: true,
+    );
   }
 
   Future<void> _auth(
@@ -335,7 +378,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         user: user,
         busy: false,
         hasPendingConfig: false,
-        isGuest: guest,
+        isGuest: guest && (user.isGuest || !user.restored),
         usingCachedConfig: false,
       );
       _startConfigTimer();
@@ -345,7 +388,6 @@ class FreeVpnController extends Notifier<FreeVpnState>
         _autoConnectPending = false;
         unawaited(_connectFromRequest());
       }
-      unawaited(maybeShowFreeVpnUpdatePrompt());
     } on FreeVpnApiException catch (e) {
       state = state.copyWith(
         busy: false,
@@ -592,13 +634,17 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
     _reguesting = true;
     try {
-      final user = await _client.guest(keepCache: true);
+      final fingerprint = await FreeVpnDeviceFingerprint.shared.fingerprint();
+      final user = await _client.guest(
+        keepCache: true,
+        deviceFingerprint: fingerprint,
+      );
       _pendingConfig = null;
       state = state.copyWith(
         status: FreeVpnAuthStatus.loggedIn,
         user: user,
         email: user.email,
-        isGuest: true,
+        isGuest: user.isGuest || !user.restored,
         hasPendingConfig: false,
         clearMessage: true,
       );

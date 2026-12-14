@@ -6,10 +6,17 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend_client.dart';
+import 'device_fingerprint.dart';
 
-/// Device info for the admin console; no privileged identifiers (no
-/// ANDROID_ID via device_info_plus, so Android serial = install UUID).
+/// Device info for the admin console. The raw stable id stays on the
+/// device; only its SHA256 fingerprint is reported, so the backend
+/// can bind the account to this device for reinstall restore.
 class FreeVpnDeviceReporter {
+  FreeVpnDeviceReporter({FreeVpnDeviceFingerprint? fingerprint})
+    : _fingerprint = fingerprint ?? FreeVpnDeviceFingerprint.shared;
+
+  final FreeVpnDeviceFingerprint _fingerprint;
+
   static const _deviceIdKey = 'freevpn.device_id';
 
   Map<String, Object?>? _cachedBase;
@@ -97,8 +104,10 @@ class FreeVpnDeviceReporter {
           ? package.version
           : '${package.version}+${package.buildNumber}';
     } catch (_) {}
+    final fingerprint = await _fingerprint.fingerprint();
     return {
       'device_id': id,
+      'device_fingerprint': ?fingerprint,
       'platform': platform,
       'device_name': deviceName,
       'serial': serial,

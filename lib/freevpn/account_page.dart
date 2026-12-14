@@ -5,14 +5,13 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'backend_client.dart';
 import 'battery_prompt.dart';
 import 'boot_auto_connect.dart';
 import 'freevpn_controller.dart';
 import 'traffic_reporter.dart';
-import 'update_checker.dart';
-import 'update_ui.dart';
 
 class FreeVpnAccountPage extends ConsumerStatefulWidget {
   const FreeVpnAccountPage({super.key});
@@ -25,7 +24,6 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
   final _codeController = TextEditingController();
   String? _error;
   String? _version;
-  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -38,9 +36,9 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
 
   Future<void> _loadVersion() async {
     try {
-      final current = await FreeVpnUpdateChecker().currentVersion();
+      final info = await PackageInfo.fromPlatform();
       if (mounted) {
-        setState(() => _version = current.version);
+        setState(() => _version = info.version);
       }
     } catch (_) {}
   }
@@ -72,20 +70,6 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
       onRequestBattery: () =>
           ref.read(batteryOptimizationIgnoredProvider.notifier).request(),
     );
-  }
-
-  Future<void> _checkUpdate() async {
-    if (_checkingUpdate) {
-      return;
-    }
-    setState(() => _checkingUpdate = true);
-    try {
-      await checkFreeVpnUpdateManually();
-    } finally {
-      if (mounted) {
-        setState(() => _checkingUpdate = false);
-      }
-    }
   }
 
   @override
@@ -272,12 +256,6 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                 ),
                 const Divider(height: 1),
                 _InfoRow(label: '版本', value: _version ?? '-'),
-                TextButton(
-                  onPressed: _checkingUpdate
-                      ? null
-                      : () => unawaited(_checkUpdate()),
-                  child: Text(_checkingUpdate ? '检查中…' : '检查更新'),
-                ),
               ],
             ),
           ),
