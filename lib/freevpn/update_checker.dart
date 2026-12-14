@@ -11,6 +11,12 @@ import 'backend_client.dart';
 
 enum FreeVpnUpdateDecision { none, optional, forced }
 
+/// Build number compared against the console's latest_version_code.
+/// Kept as a constant because Android split-per-ABI builds add an
+/// ABI offset to the installed versionCode (arm64: +2000), which
+/// would corrupt the comparison. Bump together with pubspec.
+const freeVpnBuildNumber = 2026121401;
+
 /// What the UI should do with a server answer. The server decides
 /// [FreeVpnUpdateInfo.hasUpdate], but a latest build that is not
 /// actually newer than the installed one never prompts, so a console
@@ -162,7 +168,7 @@ class FreeVpnUpdateChecker {
     final info = await _packageInfo();
     return (
       version: info.version,
-      versionCode: int.tryParse(info.buildNumber) ?? 0,
+      versionCode: freeVpnBuildNumber,
     );
   }
 
