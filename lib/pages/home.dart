@@ -296,7 +296,8 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
     if (index == -1) {
       return;
     }
-    final tabAnimation = ref.read(appSettingProvider).tabAnimation;
+    // Slide only: cross-fading tabs stack two pages semi-transparently,
+    // which reads as ghosting/overlap on the simplified three-tab UI.
     final isMobile = ref.read(isMobileViewProvider);
     final slide = ++_slide;
     final page = _pageController.hasClients
@@ -322,12 +323,11 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
       });
       _pageController.jumpToPage(adjacent);
     }
-    final fade = tabAnimation == TabAnimation.fade;
     _switching.value = true;
     await _pageController.animateToPage(
       index,
-      duration: fade ? fadeTabDuration : kTabScrollDuration,
-      curve: fade ? fadeTabCurve : Curves.easeOut,
+      duration: kTabScrollDuration,
+      curve: Curves.easeOut,
     );
     if (!mounted || slide != _slide) {
       return;
@@ -355,11 +355,7 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
     final itemCount = ref.watch(
       currentNavigationItemsStateProvider.select((state) => state.value.length),
     );
-    final fade = ref.watch(
-      appSettingProvider.select(
-        (state) => state.tabAnimation == TabAnimation.fade,
-      ),
-    );
+    const fade = false;
     return PageView.builder(
       controller: _pageController,
       physics: const NeverScrollableScrollPhysics(),

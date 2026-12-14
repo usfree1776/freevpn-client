@@ -78,9 +78,9 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
       body: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           16,
-          context.contentTopPadding,
+          context.contentTopPadding + 4,
           16,
-          24 + context.bottomInset,
+          32 + context.bottomInset,
         ),
         child: Center(
           child: ConstrainedBox(
@@ -95,20 +95,43 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
+                    spacing: 12,
                     children: [
-                      Text(
-                        state.isGuest
-                            ? '账号：游客账号（免注册）'
-                            : '邮箱：${state.user?.email ?? state.email ?? '-'}',
+                      _InfoRow(
+                        label: '账号',
+                        value: state.isGuest
+                            ? '游客账号（免注册）'
+                            : (state.user?.email ?? state.email ?? '-'),
                       ),
-                      Text('档位：${state.isPremium ? '付费用户' : '免费用户'}'),
+                      _InfoRow(
+                        label: '档位',
+                        value: state.isPremium ? '付费用户' : '免费用户',
+                      ),
                       if (state.isPremium)
-                        Text('付费到期：${_formatDate(state.user?.premiumUntil)}'),
+                        _InfoRow(
+                          label: '付费到期',
+                          value: _formatDate(state.user?.premiumUntil),
+                        ),
+                      const Divider(height: 1),
                       Text(
-                        '累计流量：上传 ${freeVpnFormatBytes(cumulativeUp)}，'
-                        '下载 ${freeVpnFormatBytes(cumulativeDown)}，'
-                        '合计 ${freeVpnFormatBytes(cumulativeUp + cumulativeDown)}',
+                        '累计流量',
+                        style: AppTextStyle.headline
+                            .of(context, emphasized: true)
+                            .copyWith(color: context.colorScheme.onSurface),
+                      ),
+                      _InfoRow(
+                        label: '上传',
+                        value: freeVpnFormatBytes(cumulativeUp),
+                      ),
+                      _InfoRow(
+                        label: '下载',
+                        value: freeVpnFormatBytes(cumulativeDown),
+                      ),
+                      _InfoRow(
+                        label: '合计',
+                        value: freeVpnFormatBytes(
+                          cumulativeUp + cumulativeDown,
+                        ),
                       ),
                     ],
                   ),
@@ -162,6 +185,40 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return Row(
+      spacing: 12,
+      children: [
+        Text(
+          label,
+          style: AppTextStyle.subheadline
+              .of(context)
+              .copyWith(color: colorScheme.onSurfaceVariant),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: AppTextStyle.subheadline
+                .of(context, emphasized: true)
+                .copyWith(color: colorScheme.onSurface),
+          ),
+        ),
+      ],
     );
   }
 }

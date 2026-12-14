@@ -61,14 +61,14 @@ class FreeVpnHomePage extends ConsumerWidget {
           16,
           context.contentTopPadding,
           16,
-          24 + context.bottomInset,
+          32 + context.bottomInset,
         ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
+              spacing: 14,
               children: [
                 if (state.hasPendingConfig)
                   const _NoticeBanner('有新配置，将在下次连接时生效'),
@@ -108,25 +108,29 @@ class FreeVpnHomePage extends ConsumerWidget {
                   onChanged: (global) =>
                       unawaited(controller.setGlobalMode(global)),
                 ),
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: _TrafficCard(
-                        title: '本次连接',
-                        up: total.up.toInt(),
-                        down: total.down.toInt(),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: _TrafficCard(
+                          title: '本次连接',
+                          up: total.up.toInt(),
+                          down: total.down.toInt(),
+                          showTotal: true,
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: _TrafficCard(
-                        title: '账号累计',
-                        up: cumulativeUp,
-                        down: cumulativeDown,
-                        showTotal: true,
+                      Expanded(
+                        child: _TrafficCard(
+                          title: '账号累计',
+                          up: cumulativeUp,
+                          down: cumulativeDown,
+                          showTotal: true,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 if (state.ads.isNotEmpty) _AdBanner(ads: state.ads),
               ],
@@ -358,6 +362,7 @@ class _TrafficCard extends StatelessWidget {
               freeVpnFormatBytes(bytes),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
               style: AppTextStyle.subheadline
                   .of(context, emphasized: true)
                   .copyWith(color: colorScheme.onSurface),
@@ -370,7 +375,7 @@ class _TrafficCard extends StatelessWidget {
     return Card(
       inert: true,
       radius: AppCorner.xl,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
@@ -405,7 +410,7 @@ class _AdBanner extends StatelessWidget {
     return Card(
       inert: ad.linkUrl.isEmpty,
       radius: AppCorner.xl,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       onPressed: ad.linkUrl.isEmpty
           ? null
           : () => unawaited(dialogs.openUrl(ad.linkUrl)),
@@ -418,24 +423,44 @@ class _AdBanner extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppCorner.lg),
               child: Image.network(
                 ad.imageUrl,
-                height: 120,
+                height: 100,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) =>
                     const SizedBox.shrink(),
               ),
             ),
-          if (ad.title.isNotEmpty)
-            Text(
-              ad.title,
-              style: AppTextStyle.subheadline
-                  .of(context)
-                  .copyWith(color: colorScheme.onSurface),
-            ),
-          Text(
-            '广告',
-            style: AppTextStyle.caption1
-                .of(context)
-                .copyWith(color: colorScheme.onSurfaceVariant),
+          Row(
+            spacing: 8,
+            children: [
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colorScheme.onSurfaceVariant.opacity12,
+                  shape: AppShape.all(AppCorner.sm),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '广告',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  ad.title.isEmpty ? 'FreeVPN 永久免费' : ad.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(color: colorScheme.onSurface),
+                ),
+              ),
+            ],
           ),
         ],
       ),
