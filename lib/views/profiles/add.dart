@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/features/form/form.dart';
-import 'package:fl_clash/pages/scan.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -19,24 +18,6 @@ class AddProfileMenu extends ConsumerWidget {
 
   Future<void> _handleAddProfileFormFile(WidgetRef ref) async {
     unawaited(ref.read(profilesActionProvider.notifier).addProfileFormFile());
-  }
-
-  Future<void> _toScan(BuildContext context, WidgetRef ref) async {
-    final profilesAction = ref.read(profilesActionProvider.notifier);
-    if (system.isDesktop) {
-      unawaited(profilesAction.addProfileFormQrCode());
-      return;
-    }
-    final url = await BaseNavigator.push(context, const ScanPage());
-    if (url == null) {
-      return;
-    }
-    if (context.mounted) {
-      await whenRouteUncovered(context);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(profilesAction.addProfileFromLink(url));
-    });
   }
 
   Future<void> _toAdd(BuildContext context, WidgetRef ref) async {
@@ -131,11 +112,6 @@ class AddProfileMenu extends ConsumerWidget {
       targetBuilder: builder,
       popupBuilder: (_) => PopupMenu(
         items: [
-          PopupMenuItem(
-            glyph: AppGlyphs.qrCode,
-            label: appLocalizations.qrcode,
-            onPressed: () => _toScan(context, ref),
-          ),
           PopupMenuItem(
             glyph: AppGlyphs.importFile,
             label: appLocalizations.file,

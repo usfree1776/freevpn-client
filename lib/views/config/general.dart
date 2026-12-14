@@ -5,7 +5,6 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/views/config/on_demand.dart';
 import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/views/config/user_agents.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -252,10 +251,6 @@ class GeneralView extends ConsumerWidget {
         title: (l) => l.autoRun,
         select: (state) => state.autoRun,
         update: (state, value) => state.copyWith(autoRun: value),
-      ),
-      ListItem.open(
-        title: Text(appLocalizations.onDemand),
-        widget: const OnDemandView(),
       ),
       _appSettingToggle(
         title: (l) => l.minimizeOnExit,
