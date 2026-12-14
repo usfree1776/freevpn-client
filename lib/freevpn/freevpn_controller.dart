@@ -6,6 +6,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend_client.dart';
 import 'battery_prompt.dart';
@@ -14,17 +15,22 @@ import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
 
 const freeVpnProxyGroup = 'PROXY';
-const freeVpnSmartGroup = '智能线路';
 
-/// The selection to keep: a manual pick survives only while a node
-/// with that name exists; with no known nodes nothing is judged stale.
-String sanitizeFreeVpnSelection(String selection, Set<String> validNames) {
-  if (selection == freeVpnSmartGroup ||
-      validNames.isEmpty ||
-      validNames.contains(selection)) {
+const _selectionModeKey = 'freevpn_selection_mode';
+const _manualNodeKey = 'freevpn_manual_node';
+
+/// The manual node to keep, or null for auto selection (TCP-ping all
+/// concrete nodes on connect and take the fastest). The legacy smart
+/// group, an empty selection and a node that no longer exists all
+/// migrate to auto; with no known nodes nothing is judged stale.
+String? sanitizeFreeVpnSelection(String selection, Set<String> validNames) {
+  if (selection.isEmpty || selection == freeVpnLegacySmartGroup) {
+    return null;
+  }
+  if (validNames.isEmpty || validNames.contains(selection)) {
     return selection;
   }
-  return freeVpnSmartGroup;
+  return null;
 }
 
 enum FreeVpnAuthStatus { unknown, loggedOut, loggedIn, disabled }
@@ -48,6 +54,8 @@ class FreeVpnState {
     this.usingCachedConfig = false,
     this.autoNode,
     this.refreshingNodes = false,
+    this.selectionMode = FreeVpnSelectionMode.auto,
+    this.manualNode,
   });
 
   final FreeVpnAuthStatus status;
@@ -65,14 +73,18 @@ class FreeVpnState {
   /// Backend unreachable; home/connect run on the cached profile.
   final bool usingCachedConfig;
 
-  /// Node the smart selection picked by TCP ping for this connection.
-  /// Null in manual selection and when the smart group itself is the
-  /// fallback. Disconnecting restores the smart selection, so the next
-  /// connect pings and picks again.
+  /// Concrete node auto selection picked by TCP ping, kept after
+  /// disconnect for display; the next auto connect pings and picks
+  /// again. Null before the first pick and in manual selection.
   final String? autoNode;
 
   /// A manual 刷新节点 fetch/apply is in flight; buttons disable.
   final bool refreshingNodes;
+
+  /// Persisted selection mode: auto picks the fastest concrete node
+  /// on every connect; manual keeps [manualNode] until changed.
+  final FreeVpnSelectionMode selectionMode;
+  final String? manualNode;
 
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
@@ -95,6 +107,9 @@ class FreeVpnState {
     String? autoNode,
     bool clearAutoNode = false,
     bool? refreshingNodes,
+    FreeVpnSelectionMode? selectionMode,
+    String? manualNode,
+    bool clearManualNode = false,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -111,6 +126,8 @@ class FreeVpnState {
       usingCachedConfig: usingCachedConfig ?? this.usingCachedConfig,
       autoNode: clearAutoNode ? null : autoNode ?? this.autoNode,
       refreshingNodes: refreshingNodes ?? this.refreshingNodes,
+      selectionMode: selectionMode ?? this.selectionMode,
+      manualNode: clearManualNode ? null : manualNode ?? this.manualNode,
     );
   }
 }
@@ -131,6 +148,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
   bool _initialized = false;
   bool _syncing = false;
   bool _reguesting = false;
+  bool _selectionLoaded = false;
 
   @override
   FreeVpnState build() {
@@ -181,6 +199,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
       return;
     }
     _initialized = true;
+    await _loadSelection();
     if (ref.read(patchClashConfigProvider).mode == Mode.direct) {
       ref.read(setupActionProvider.notifier).changeMode(Mode.rule);
     }
@@ -655,87 +674,183 @@ class FreeVpnController extends Notifier<FreeVpnState>
     await _ensureSelection();
   }
 
+  /// Raw PROXY selection persisted in the profile; may still name the
+  /// legacy smart group or a removed node until [_ensureSelection]
+  /// or a connect migrates it to a concrete node.
   String get rememberedSelection {
     final selected = ref.read(currentProfileProvider)?.selectedMap;
-    final value = selected?[freeVpnProxyGroup];
-    return value == null || value.isEmpty ? freeVpnSmartGroup : value;
+    return selected?[freeVpnProxyGroup] ?? '';
   }
 
-  /// Valid node names: the union of the synced config's node list and
-  /// the saved profile file (offline cache). Either source naming the
-  /// selection keeps a manual pick; a name absent from both is stale.
+  Future<void> _loadSelection() async {
+    if (_selectionLoaded) {
+      return;
+    }
+    _selectionLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final mode = prefs.getString(_selectionModeKey);
+      if (mode == null) {
+        return;
+      }
+      state = state.copyWith(
+        selectionMode: mode == 'manual'
+            ? FreeVpnSelectionMode.manual
+            : FreeVpnSelectionMode.auto,
+        manualNode: prefs.getString(_manualNodeKey),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _saveSelection(
+    FreeVpnSelectionMode mode,
+    String? manualNode,
+  ) async {
+    _selectionLoaded = true;
+    state = state.copyWith(
+      selectionMode: mode,
+      manualNode: manualNode,
+      clearManualNode: manualNode == null,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _selectionModeKey,
+        mode == FreeVpnSelectionMode.manual ? 'manual' : 'auto',
+      );
+      if (manualNode == null) {
+        await prefs.remove(_manualNodeKey);
+      } else {
+        await prefs.setString(_manualNodeKey, manualNode);
+      }
+    } catch (_) {}
+  }
+
+  /// Valid concrete node names: the union of the synced config's node
+  /// list and the saved profile file (offline cache), never the
+  /// legacy smart group. Either source naming the selection keeps a
+  /// manual pick; a name absent from both is stale.
   Future<Set<String>> _validNodeNames() async {
-    final names = <String>{...?state.config?.nodes.map((node) => node.name)};
+    final names = <String>{
+      ...?state.config?.nodes
+          .map((node) => node.name)
+          .where((name) => name != freeVpnLegacySmartGroup),
+    };
     final targets = await loadPingTargets();
     names.addAll(targets.map((target) => target.name));
+    names.remove(freeVpnLegacySmartGroup);
     return names;
   }
 
-  /// A persisted selection can outlive the node it names (e.g. nodes
-  /// renamed server-side). Such a stale name makes the core refuse to
-  /// start, so reset it to the smart group directly in the selected
-  /// map -- changeProxy would roll back to the stale name on failure.
-  /// Returns the sanitized selection.
-  Future<String> _sanitizeSelection() async {
-    final selection = rememberedSelection;
-    if (selection == freeVpnSmartGroup) {
-      return selection;
+  /// Concrete members of the PROXY group, legacy smart group removed.
+  /// Falls back to the synced config's node list while the core has
+  /// not published groups yet.
+  List<String> _concreteMembers() {
+    final group = ref.read(groupsProvider).getGroup(freeVpnProxyGroup);
+    final members = [
+      for (final proxy in group?.all ?? const <Proxy>[])
+        if (proxy.name != freeVpnLegacySmartGroup) proxy.name,
+    ];
+    if (members.isNotEmpty) {
+      return members;
     }
-    final sanitized = sanitizeFreeVpnSelection(
-      selection,
-      await _validNodeNames(),
-    );
-    if (sanitized == selection) {
-      return selection;
-    }
-    ref
-        .read(profilesActionProvider.notifier)
-        .updateCurrentSelectedMap(freeVpnProxyGroup, freeVpnSmartGroup);
-    state = state.copyWith(clearAutoNode: true);
-    return freeVpnSmartGroup;
+    return [
+      for (final node in state.config?.nodes ?? const <FreeVpnNodeInfo>[])
+        if (node.name != freeVpnLegacySmartGroup) node.name,
+    ];
   }
 
-  /// Sanitizes the persisted selection and re-asserts it, returning
-  /// the effective selection the core will start (or is running) with.
+  /// The manual node to respect, or null for auto selection. First
+  /// run after the smart group was removed infers the mode from the
+  /// persisted profile selection; a manual node that no longer
+  /// exists migrates to auto.
+  Future<String?> _manualSelection() async {
+    await _loadSelection();
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(_selectionModeKey) == null) {
+      final inferred = sanitizeFreeVpnSelection(
+        rememberedSelection,
+        await _validNodeNames(),
+      );
+      await _saveSelection(
+        inferred == null
+            ? FreeVpnSelectionMode.auto
+            : FreeVpnSelectionMode.manual,
+        inferred,
+      );
+      return inferred;
+    }
+    if (state.selectionMode != FreeVpnSelectionMode.manual) {
+      return null;
+    }
+    final manual = sanitizeFreeVpnSelection(
+      state.manualNode ?? '',
+      await _validNodeNames(),
+    );
+    if (manual == null) {
+      await _saveSelection(FreeVpnSelectionMode.auto, null);
+    }
+    return manual;
+  }
+
+  /// Re-asserts a concrete selection in the selected map (directly,
+  /// since changeProxy rolls back on failure) so the core never
+  /// starts on the legacy smart group or a stale name, including
+  /// starts that bypass [connect] such as the quick-settings tile.
+  /// In auto mode this only parks a provisional concrete node; the
+  /// fastest is measured and applied by [connect]. Returns the
+  /// effective selection, or '' when no concrete node is known.
   Future<String> _ensureSelection() async {
-    final selection = await _sanitizeSelection();
-    final groups = ref.read(groupsProvider);
-    final proxyGroup = groups.getGroup(freeVpnProxyGroup);
-    if (proxyGroup == null) {
-      return selection;
+    final manual = await _manualSelection();
+    final concrete = _concreteMembers();
+    String? effective;
+    if (manual != null && (concrete.isEmpty || concrete.contains(manual))) {
+      effective = manual;
+    } else if (state.autoNode != null && concrete.contains(state.autoNode)) {
+      effective = state.autoNode;
+    } else if (concrete.contains(rememberedSelection)) {
+      effective = rememberedSelection;
+    } else if (concrete.isNotEmpty) {
+      effective = concrete.first;
+    } else {
+      effective = manual;
     }
-    var effective = selection;
-    final isMember = proxyGroup.all.any((proxy) => proxy.name == effective);
-    if (!isMember) {
-      effective = proxyGroup.all.any((proxy) => proxy.name == freeVpnSmartGroup)
-          ? freeVpnSmartGroup
-          : (proxyGroup.all.isEmpty ? '' : proxyGroup.all.first.name);
-      if (effective.isNotEmpty && effective != selection) {
-        ref
-            .read(profilesActionProvider.notifier)
-            .updateCurrentSelectedMap(freeVpnProxyGroup, effective);
-      }
+    if (effective != null && effective != rememberedSelection) {
+      ref
+          .read(profilesActionProvider.notifier)
+          .updateCurrentSelectedMap(freeVpnProxyGroup, effective);
     }
-    if (effective.isNotEmpty && ref.read(isStartProvider)) {
+    if (manual == null && effective != null && state.autoNode == null) {
+      state = state.copyWith(autoNode: effective);
+    }
+    if (effective != null &&
+        effective.isNotEmpty &&
+        ref.read(isStartProvider)) {
       await ref
           .read(proxiesActionProvider.notifier)
           .changeProxy(groupName: freeVpnProxyGroup, proxyName: effective);
     }
-    if (ref.read(patchClashConfigProvider).mode == Mode.global) {
-      final globalGroup = groups.getGroup('GLOBAL');
-      if (globalGroup != null &&
-          globalGroup.all.any((proxy) => proxy.name == freeVpnProxyGroup)) {
-        ref
-            .read(profilesActionProvider.notifier)
-            .updateCurrentSelectedMap('GLOBAL', freeVpnProxyGroup);
-        if (ref.read(isStartProvider)) {
-          await ref
-              .read(proxiesActionProvider.notifier)
-              .changeProxy(groupName: 'GLOBAL', proxyName: freeVpnProxyGroup);
-        }
-      }
+    await _ensureGlobalSelection();
+    return effective ?? '';
+  }
+
+  Future<void> _ensureGlobalSelection() async {
+    if (ref.read(patchClashConfigProvider).mode != Mode.global) {
+      return;
     }
-    return effective;
+    final globalGroup = ref.read(groupsProvider).getGroup('GLOBAL');
+    if (globalGroup == null ||
+        !globalGroup.all.any((proxy) => proxy.name == freeVpnProxyGroup)) {
+      return;
+    }
+    ref
+        .read(profilesActionProvider.notifier)
+        .updateCurrentSelectedMap('GLOBAL', freeVpnProxyGroup);
+    if (ref.read(isStartProvider)) {
+      await ref
+          .read(proxiesActionProvider.notifier)
+          .changeProxy(groupName: 'GLOBAL', proxyName: freeVpnProxyGroup);
+    }
   }
 
   /// Node endpoints parsed from the saved profile file, cached until the
@@ -790,23 +905,28 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
   }
 
-  /// Smart selection measurement: TCP-ping every node and return the
-  /// fastest reachable name, without touching the core selection.
-  /// The caller applies it after the core has started, because
-  /// changeProxy against a stopped core fails and rolls the
-  /// persisted selection back. Null when nothing answered.
-  Future<String?> _pingFastestNode() async {
+  /// Auto selection measurement: TCP-ping every concrete node and
+  /// return the reachable names fastest first, without touching the
+  /// core selection.
+  Future<List<String>> _pingRankedNodes({
+    Set<String> exclude = const {},
+  }) async {
     try {
-      final targets = await loadPingTargets();
+      final targets = [
+        for (final target in await loadPingTargets())
+          if (target.name != freeVpnLegacySmartGroup &&
+              !exclude.contains(target.name))
+            target,
+      ];
       if (targets.isEmpty) {
-        return null;
+        return const [];
       }
       final results = await ref
           .read(tcpPingProvider.notifier)
           .pingAll(targets, deadline: const Duration(seconds: 4));
-      return fastestPingNode(results);
+      return rankedPingNodes(results);
     } catch (_) {
-      return null;
+      return const [];
     }
   }
 
@@ -817,19 +937,6 @@ class FreeVpnController extends Notifier<FreeVpnState>
         .read(proxiesActionProvider.notifier)
         .changeProxy(groupName: freeVpnProxyGroup, proxyName: proxyName);
     return rememberedSelection == proxyName;
-  }
-
-  Future<void> _selectSmartGroupFallback() async {
-    state = state.copyWith(clearAutoNode: true);
-    await ref
-        .read(proxiesActionProvider.notifier)
-        .changeProxy(
-          groupName: freeVpnProxyGroup,
-          proxyName: freeVpnSmartGroup,
-        );
-    if (ref.read(isStartProvider)) {
-      _delayTestSmartGroup();
-    }
   }
 
   Future<void> connect() async {
@@ -847,21 +954,19 @@ class FreeVpnController extends Notifier<FreeVpnState>
         state = state.copyWith(message: '还没有可用配置，请检查网络后重试');
         return;
       }
-      var started = await _connectOnce();
-      final retried = !started;
+      var attempt = await _connectOnce();
+      final retried = !attempt.started;
       if (retried) {
         // One automatic retry: force-refresh the config (nodes may
-        // have been renamed/rotated server-side), reset any stale
-        // selection to smart, and start again before giving up.
+        // have been renamed/rotated server-side), then ping again
+        // and try the next fastest concrete node.
         state = state.copyWith(message: '连接失败，正在刷新节点自动重试…');
         await syncConfig(force: true);
-        ref
-            .read(profilesActionProvider.notifier)
-            .updateCurrentSelectedMap(freeVpnProxyGroup, freeVpnSmartGroup);
-        state = state.copyWith(clearAutoNode: true);
-        started = await _connectOnce();
+        attempt = await _connectOnce(
+          exclude: {if (attempt.target != null) attempt.target!},
+        );
       }
-      if (!started) {
+      if (!attempt.started) {
         state = state.copyWith(message: '连接失败：节点不可达或配置异常，请点「刷新节点」后重试');
         return;
       }
@@ -884,42 +989,63 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
   }
 
-  /// One connect attempt. Selection changes are applied only after
-  /// the core is running; before that the persisted selected map is
-  /// what the core starts with, so it must hold a valid name.
-  Future<bool> _connectOnce() async {
-    final selection = await _ensureSelection();
-    String? fastest;
-    var smartFallback = false;
-    if (selection == freeVpnSmartGroup || selection.isEmpty) {
-      fastest = await _pingFastestNode();
-      smartFallback = fastest == null;
+  /// One connect attempt on a concrete node: the manual pick when
+  /// there is one (unless [exclude]d by the retry), otherwise the
+  /// fastest node by TCP ping. The pick is written to the selected
+  /// map before the core starts, since that map is what the core
+  /// starts with; it is re-asserted once running. No periodic
+  /// retest while connected.
+  Future<({bool started, String? target})> _connectOnce({
+    Set<String> exclude = const {},
+  }) async {
+    final manual = await _manualSelection();
+    final concrete = _concreteMembers();
+    var ranked = const <String>[];
+    String? target;
+    if (manual != null && !exclude.contains(manual)) {
+      target = manual;
+      await pingNode(manual);
     } else {
-      state = state.copyWith(clearAutoNode: true);
-      await pingNode(selection);
+      ranked = await _pingRankedNodes(exclude: exclude);
+      target =
+          ranked.firstOrNull ??
+          concrete.where((name) => !exclude.contains(name)).firstOrNull ??
+          concrete.firstOrNull;
     }
+    if (target == null || target.isEmpty) {
+      return (started: false, target: null);
+    }
+    ref
+        .read(profilesActionProvider.notifier)
+        .updateCurrentSelectedMap(freeVpnProxyGroup, target);
+    await _ensureGlobalSelection();
     bool started;
     try {
       started = await ref
           .read(setupActionProvider.notifier)
           .setRunning(true, initialize: !ref.read(initProvider));
     } catch (_) {
-      return false;
+      return (started: false, target: target);
     }
     if (!started) {
-      return false;
+      return (started: false, target: target);
     }
-    if (fastest != null) {
-      if (await _applySelection(fastest)) {
-        state = state.copyWith(autoNode: fastest);
-      } else {
-        smartFallback = true;
+    if (!await _applySelection(target)) {
+      // The core is up but refused the pick; walk the ranked list
+      // to the next fastest concrete node that sticks.
+      for (final next in ranked.skip(1)) {
+        if (await _applySelection(next)) {
+          target = next;
+          break;
+        }
       }
     }
-    if (smartFallback) {
-      await _selectSmartGroupFallback();
-    }
-    return true;
+    final auto = manual == null || exclude.contains(manual);
+    state = state.copyWith(
+      autoNode: auto ? target : null,
+      clearAutoNode: !auto,
+    );
+    return (started: true, target: target);
   }
 
   Future<void> disconnect() async {
@@ -932,14 +1058,9 @@ class FreeVpnController extends Notifier<FreeVpnState>
       await ref.read(setupActionProvider.notifier).setRunning(false);
       _trafficTimer?.cancel();
       _trafficTimer = null;
-      if (state.autoNode != null) {
-        // The picked node was this connection's smart choice, not a manual
-        // selection; restore smart so reconnecting pings and picks again.
-        ref
-            .read(profilesActionProvider.notifier)
-            .updateCurrentSelectedMap(freeVpnProxyGroup, freeVpnSmartGroup);
-        state = state.copyWith(clearAutoNode: true);
-      }
+      // autoNode stays for display; the persisted mode decides
+      // whether the next connect re-pings (auto) or reuses the
+      // manual node.
       final pending = _pendingConfig;
       if (pending != null) {
         await _applyConfig(pending);
@@ -953,17 +1074,26 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
   }
 
-  void _delayTestSmartGroup() {
-    final group = ref.read(groupsProvider).getGroup(freeVpnSmartGroup);
-    if (group == null || group.all.isEmpty) {
+  /// Manual node pick from the node page. The legacy smart group is
+  /// never listed; if it is ever passed, it means auto selection.
+  Future<void> selectNode(String proxyName) async {
+    if (proxyName == freeVpnLegacySmartGroup) {
+      await _saveSelection(FreeVpnSelectionMode.auto, null);
+      if (!ref.read(isStartProvider)) {
+        await connect();
+        return;
+      }
+      final ranked = await _pingRankedNodes();
+      for (final next in ranked) {
+        if (await _applySelection(next)) {
+          state = state.copyWith(autoNode: next);
+          return;
+        }
+      }
       return;
     }
-    unawaited(
-      ref.read(proxiesActionProvider.notifier).delayTestGroups([group]),
-    );
-  }
-
-  Future<void> selectNode(String proxyName) async {
+    await _saveSelection(FreeVpnSelectionMode.manual, proxyName);
+    state = state.copyWith(clearAutoNode: true);
     ref
         .read(profilesActionProvider.notifier)
         .updateCurrentSelectedMap(freeVpnProxyGroup, proxyName);
@@ -971,16 +1101,6 @@ class FreeVpnController extends Notifier<FreeVpnState>
       await connect();
       return;
     }
-    if (proxyName == freeVpnSmartGroup) {
-      final fastest = await _pingFastestNode();
-      if (fastest != null && await _applySelection(fastest)) {
-        state = state.copyWith(autoNode: fastest);
-      } else {
-        await _selectSmartGroupFallback();
-      }
-      return;
-    }
-    state = state.copyWith(clearAutoNode: true);
     await ref
         .read(proxiesActionProvider.notifier)
         .changeProxy(groupName: freeVpnProxyGroup, proxyName: proxyName);
@@ -1072,7 +1192,11 @@ class FreeVpnController extends Notifier<FreeVpnState>
       ref.read(tcpPingProvider.notifier).clear();
       _reporter.reset();
       await _client.logout();
-      state = const FreeVpnState(status: FreeVpnAuthStatus.loggedOut);
+      state = FreeVpnState(
+        status: FreeVpnAuthStatus.loggedOut,
+        selectionMode: state.selectionMode,
+        manualNode: state.manualNode,
+      );
     }
   }
 }

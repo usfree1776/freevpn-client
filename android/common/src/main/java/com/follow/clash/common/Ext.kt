@@ -67,9 +67,8 @@ fun Context.ensureNotificationChannel() {
         return
     }
     val manager = getSystemService(NotificationManager::class.java) ?: return
-    if (manager.getNotificationChannel(GlobalState.NOTIFICATION_CHANNEL) != null) {
-        return
-    }
+    // Re-creating an existing channel only updates its visible name,
+    // which is how the FreeVPN rename reaches upgraded installs.
     manager.createNotificationChannel(
         NotificationChannel(
             GlobalState.NOTIFICATION_CHANNEL,

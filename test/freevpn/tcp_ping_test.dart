@@ -13,14 +13,12 @@ void main() {
 
     test('keeps current names and words containing CF', () {
       expect(displayNodeName('🇯🇵 日本线路 3'), '🇯🇵 日本线路 3');
-      expect(displayNodeName('智能线路'), '智能线路');
       expect(displayNodeName('SCF节点'), 'SCF节点');
     });
   });
 
   test('displayGroupName and displayProxyType are display-only labels', () {
     expect(displayGroupName('PROXY'), '线路选择');
-    expect(displayGroupName('智能线路'), '智能线路');
     expect(displayProxyType('Selector'), '手动选择');
     expect(displayProxyType('URLTest'), '智能选择');
     expect(displayProxyType('Vless'), 'Vless');
@@ -80,6 +78,16 @@ proxies:
     expect(fastestPingNode({'a': 120, 'b': null, 'c': 80}), 'c');
     expect(fastestPingNode({'a': null, 'b': null}), isNull);
     expect(fastestPingNode(const {}), isNull);
+  });
+
+  test('rankedPingNodes orders reachable nodes fastest first', () {
+    expect(rankedPingNodes({'a': 120, 'b': null, 'c': 80, 'd': 200}), [
+      'c',
+      'a',
+      'd',
+    ]);
+    expect(rankedPingNodes({'a': null}), isEmpty);
+    expect(rankedPingNodes(const {}), isEmpty);
   });
 
   test('tcpPingMs measures a reachable endpoint and fails closed', () async {

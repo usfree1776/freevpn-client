@@ -827,13 +827,11 @@ class _SelectedProxyName extends ConsumerWidget {
     if (proxyName.isEmpty) {
       return const SizedBox.shrink();
     }
-    final autoNode = groupName == freeVpnProxyGroup
-        ? ref.watch(freeVpnControllerProvider.select((state) => state.autoNode))
-        : null;
+    if (proxyName == freeVpnLegacySmartGroup) {
+      return const SizedBox.shrink();
+    }
     return EmojiText(
-      autoNode != null && autoNode == proxyName
-          ? '$freeVpnSmartGroup · ${displayNodeName(proxyName)}'
-          : displayNodeName(proxyName),
+      displayNodeName(proxyName),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: AppTextStyle.caption1.of(context, emphasized: true).toLight,

@@ -5,6 +5,11 @@ import 'dart:math';
 import 'package:fl_clash/common/yaml.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Legacy auto group in older cached configs. Never shown; concrete
+/// nodes are selected directly, so this entry is filtered out of the
+/// node list and a persisted selection naming it migrates to auto.
+const freeVpnLegacySmartGroup = '智能线路';
+
 /// Display-only cleanup for node names from older cached profiles, whose
 /// names still carry the source branding the backend no longer sends.
 String displayNodeName(String name) {
@@ -111,19 +116,18 @@ Future<int?> tcpPingMs(
   }
 }
 
-/// Fastest reachable node name in [results], or null when none answered.
-String? fastestPingNode(Map<String, int?> results) {
-  String? bestName;
-  var bestMs = 1 << 62;
-  for (final entry in results.entries) {
-    final ms = entry.value;
-    if (ms != null && ms < bestMs) {
-      bestMs = ms;
-      bestName = entry.key;
-    }
-  }
-  return bestName;
+/// Reachable node names in [results], fastest first.
+List<String> rankedPingNodes(Map<String, int?> results) {
+  final reachable = [
+    for (final entry in results.entries)
+      if (entry.value != null) entry,
+  ]..sort((a, b) => a.value!.compareTo(b.value!));
+  return [for (final entry in reachable) entry.key];
 }
+
+/// Fastest reachable node name in [results], or null when none answered.
+String? fastestPingNode(Map<String, int?> results) =>
+    rankedPingNodes(results).firstOrNull;
 
 class TcpPingState {
   const TcpPingState({

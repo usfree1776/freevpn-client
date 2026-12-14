@@ -14,7 +14,27 @@ GroupsState currentGroupsState(Ref ref) {
           Mode.global => groups,
           Mode.rule => groups.where((item) => item.hidden == false),
         };
-  return GroupsState(value: shown.map(_withoutSelection).toList());
+  return GroupsState(
+    value: shown
+        .where((group) => group.name != freeVpnLegacySmartGroup)
+        .map(_withoutLegacySmartGroup)
+        .map(_withoutSelection)
+        .toList(),
+  );
+}
+
+/// The legacy smart group is never listed: only concrete nodes show,
+/// even when an old cached config still contains it.
+Group _withoutLegacySmartGroup(Group group) {
+  if (!group.all.any((proxy) => proxy.name == freeVpnLegacySmartGroup)) {
+    return group;
+  }
+  return group.copyWith(
+    all: [
+      for (final proxy in group.all)
+        if (proxy.name != freeVpnLegacySmartGroup) proxy,
+    ],
+  );
 }
 
 Group _withoutSelection(Group group) {

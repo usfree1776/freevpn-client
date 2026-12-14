@@ -77,9 +77,9 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
       title: '我的',
       body: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
-          20,
+          16,
           context.contentTopPadding,
-          20,
+          16,
           24 + context.bottomInset,
         ),
         child: Center(
@@ -89,18 +89,29 @@ class _FreeVpnAccountPageState extends ConsumerState<FreeVpnAccountPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                Text(
-                  state.isGuest
-                      ? '账号：游客账号（免注册）'
-                      : '邮箱：${state.user?.email ?? state.email ?? '-'}',
-                ),
-                Text('档位：${state.isPremium ? '付费用户' : '免费用户'}'),
-                if (state.isPremium)
-                  Text('付费到期：${_formatDate(state.user?.premiumUntil)}'),
-                Text(
-                  '累计流量：上传 ${freeVpnFormatBytes(cumulativeUp)}，'
-                  '下载 ${freeVpnFormatBytes(cumulativeDown)}，'
-                  '合计 ${freeVpnFormatBytes(cumulativeUp + cumulativeDown)}',
+                Card(
+                  inert: true,
+                  radius: AppCorner.xl,
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [
+                      Text(
+                        state.isGuest
+                            ? '账号：游客账号（免注册）'
+                            : '邮箱：${state.user?.email ?? state.email ?? '-'}',
+                      ),
+                      Text('档位：${state.isPremium ? '付费用户' : '免费用户'}'),
+                      if (state.isPremium)
+                        Text('付费到期：${_formatDate(state.user?.premiumUntil)}'),
+                      Text(
+                        '累计流量：上传 ${freeVpnFormatBytes(cumulativeUp)}，'
+                        '下载 ${freeVpnFormatBytes(cumulativeDown)}，'
+                        '合计 ${freeVpnFormatBytes(cumulativeUp + cumulativeDown)}',
+                      ),
+                    ],
+                  ),
                 ),
                 const Text('兑换激活码'),
                 TextField(

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -25,32 +24,33 @@ class FreeVpnHomePage extends ConsumerWidget {
     final mode = ref.watch(
       patchClashConfigProvider.select((config) => config.mode),
     );
-    final groups = ref.watch(groupsProvider);
     final selected = ref.watch(
       currentProfileProvider.select(
         (profile) => profile?.selectedMap[freeVpnProxyGroup],
       ),
     );
-    final selection = selected == null || selected.isEmpty
-        ? freeVpnSmartGroup
-        : selected;
-    final smartNow = groups.getGroup(freeVpnSmartGroup)?.now;
-    final autoNode = state.autoNode;
-    final String currentLine;
-    final String? delayName;
-    if (autoNode != null) {
-      currentLine = '$freeVpnSmartGroup · ${displayNodeName(autoNode)}';
-      delayName = autoNode;
-    } else if (selection == freeVpnSmartGroup) {
-      final now = smartNow == null || smartNow.isEmpty ? null : smartNow;
-      currentLine = now == null
-          ? freeVpnSmartGroup
-          : '$freeVpnSmartGroup · ${displayNodeName(now)}';
-      delayName = now;
+    // Only a concrete node name is ever shown: the auto pick, the
+    // manual pick, or the persisted selection when it still names a
+    // concrete node (never the legacy smart group).
+    final String? currentNode;
+    if (running && state.autoNode != null) {
+      currentNode = state.autoNode;
+    } else if (state.selectionMode == FreeVpnSelectionMode.manual &&
+        state.manualNode != null) {
+      currentNode = state.manualNode;
+    } else if (state.autoNode != null) {
+      currentNode = state.autoNode;
+    } else if (selected != null &&
+        selected.isNotEmpty &&
+        selected != freeVpnLegacySmartGroup) {
+      currentNode = selected;
     } else {
-      currentLine = displayNodeName(selection);
-      delayName = selection;
+      currentNode = null;
     }
+    final currentLine = currentNode == null
+        ? '自动选择最快节点'
+        : displayNodeName(currentNode);
+    final delayName = currentNode;
     final controller = ref.read(freeVpnControllerProvider.notifier);
     final cumulativeUp = state.traffic.totalUp + state.unreportedUp;
     final cumulativeDown = state.traffic.totalDown + state.unreportedDown;

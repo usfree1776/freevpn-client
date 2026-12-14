@@ -416,8 +416,8 @@ class _DelayTextState extends ConsumerState<_DelayText> {
   }
 }
 
-/// TCP ping result for a FreeVPN node, in place of the HTTP delay test.
-/// The smart group row shows the fastest node's time; tapping retests.
+/// TCP ping result for a FreeVPN node, in place of the HTTP delay
+/// test; tapping retests.
 class _TcpPingText extends ConsumerWidget {
   const _TcpPingText({required this.proxyName, required this.alignment});
 
@@ -427,30 +427,18 @@ class _TcpPingText extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final slot = globalState.measure.textHeight(AppTextStyle.footnote);
-    final isSmartGroup = proxyName == freeVpnSmartGroup;
     final ping = ref.watch(
-      tcpPingProvider.select((state) {
-        if (isSmartGroup) {
-          final fastest = fastestPingNode(state.results);
-          return (
-            ms: fastest == null ? null : state.results[fastest],
-            tested: state.results.isNotEmpty,
-            testing: state.isTesting,
-          );
-        }
-        return (
+      tcpPingProvider.select(
+        (state) => (
           ms: state.results[proxyName],
           tested: state.results.containsKey(proxyName),
           testing: state.testing.contains(proxyName),
-        );
-      }),
+        ),
+      ),
     );
     void retest() {
-      final controller = ref.read(freeVpnControllerProvider.notifier);
       unawaited(
-        isSmartGroup
-            ? controller.pingAllNodes()
-            : controller.pingNode(proxyName),
+        ref.read(freeVpnControllerProvider.notifier).pingNode(proxyName),
       );
     }
 
