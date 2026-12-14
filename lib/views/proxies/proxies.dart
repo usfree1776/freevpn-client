@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -117,13 +121,15 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     if (!_isTab) {
       return null;
     }
-    final isDelayTesting = ref.watch(currentGroupDelayTestingProvider);
+    final isDelayTesting =
+        ref.watch(currentGroupDelayTestingProvider) ||
+        ref.watch(tcpPingProvider.select((state) => state.isTesting));
     return IconButtonData(
       glyph: AppGlyphs.bolt,
       onPressed: () {
         _proxiesTabKey.currentState?.delayTestCurrentGroup();
       },
-      tooltip: context.appLocalizations.delayTest,
+      tooltip: '测速',
       isLoading: isDelayTesting,
     );
   }
@@ -135,6 +141,13 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref.read(freeVpnControllerProvider.notifier).pingAllNodesIfStale(),
+        );
+      }
+    });
     ref.listenManual(
       proxiesStyleSettingProvider.select(
         (state) => state.type == ProxiesType.tab,
@@ -172,7 +185,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           ),
       ],
       menuItems: picker ? const [] : _buildMenuItems(context, style),
-      title: context.appLocalizations.proxies,
+      title: '节点',
       searchState: AppBarSearchState(onSearch: _onSearch),
       body: switch (style.type) {
         ProxiesType.tab => _tabView,

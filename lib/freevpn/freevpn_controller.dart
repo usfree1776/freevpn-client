@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'backend_client.dart';
 import 'battery_prompt.dart';
 import 'device_reporter.dart';
+import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
 
 const freeVpnProxyGroup = 'PROXY';
@@ -31,6 +32,7 @@ class FreeVpnState {
     this.unreportedDown = 0,
     this.isGuest = false,
     this.usingCachedConfig = false,
+    this.autoNode,
   });
 
   final FreeVpnAuthStatus status;
@@ -47,6 +49,12 @@ class FreeVpnState {
 
   /// Backend unreachable; home/connect run on the cached profile.
   final bool usingCachedConfig;
+
+  /// Node the smart selection picked by TCP ping for this connection.
+  /// Null in manual selection and when the smart group itself is the
+  /// fallback. Disconnecting restores the smart selection, so the next
+  /// connect pings and picks again.
+  final String? autoNode;
 
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
@@ -66,6 +74,8 @@ class FreeVpnState {
     int? unreportedDown,
     bool? isGuest,
     bool? usingCachedConfig,
+    String? autoNode,
+    bool clearAutoNode = false,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -80,6 +90,7 @@ class FreeVpnState {
       unreportedDown: unreportedDown ?? this.unreportedDown,
       isGuest: isGuest ?? this.isGuest,
       usingCachedConfig: usingCachedConfig ?? this.usingCachedConfig,
+      autoNode: clearAutoNode ? null : autoNode ?? this.autoNode,
     );
   }
 }
@@ -96,6 +107,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
   Timer? _trafficTimer;
   Timer? _deviceTimer;
   FreeVpnClientConfig? _pendingConfig;
+  (String, List<TcpPingTarget>)? _pingTargetsCache;
   bool _initialized = false;
   bool _syncing = false;
   bool _reguesting = false;
@@ -502,6 +514,8 @@ class FreeVpnController extends Notifier<FreeVpnState>
               ref.read(coreHandlerProvider).validateProfile(path, key),
         );
     ref.read(profilesActionProvider.notifier).putProfile(saved);
+    _pingTargetsCache = null;
+    ref.read(tcpPingProvider.notifier).clear();
     ref.read(currentProfileIdProvider.notifier).value = saved.id;
     await ref.read(setupActionProvider.notifier).applyProfile(force: true);
     await _ensureSelection();
@@ -542,6 +556,97 @@ class FreeVpnController extends Notifier<FreeVpnState>
     }
   }
 
+  /// Node endpoints parsed from the saved profile file, cached until the
+  /// profile is rewritten. Empty when no profile is saved yet.
+  Future<List<TcpPingTarget>> loadPingTargets() async {
+    final profile = _freeVpnProfile;
+    if (profile == null) {
+      return const [];
+    }
+    try {
+      final file = await profile.file;
+      final stat = await file.stat();
+      final key =
+          '${profile.id}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
+      final cached = _pingTargetsCache;
+      if (cached != null && cached.$1 == key) {
+        return cached.$2;
+      }
+      final targets = parseProxyTargets(await file.readAsString());
+      _pingTargetsCache = (key, targets);
+      return targets;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 测速 button: TCP-ping every node in the profile.
+  Future<void> pingAllNodes() async {
+    final targets = await loadPingTargets();
+    if (targets.isEmpty) {
+      return;
+    }
+    await ref.read(tcpPingProvider.notifier).pingAll(targets);
+  }
+
+  /// First node-page visit of a session with nothing measured yet.
+  Future<void> pingAllNodesIfStale() async {
+    final ping = ref.read(tcpPingProvider);
+    if (ping.isTesting || ping.results.isNotEmpty) {
+      return;
+    }
+    await pingAllNodes();
+  }
+
+  Future<void> pingNode(String proxyName) async {
+    final targets = await loadPingTargets();
+    for (final target in targets) {
+      if (target.name == proxyName) {
+        await ref.read(tcpPingProvider.notifier).pingOne(target);
+        return;
+      }
+    }
+  }
+
+  /// Smart selection: TCP-ping every node and select the fastest reachable
+  /// one in the PROXY group. False when nothing answered, leaving the
+  /// caller to fall back to the smart (url-test) group.
+  Future<bool> _autoSelectFastestNode() async {
+    try {
+      final targets = await loadPingTargets();
+      if (targets.isEmpty) {
+        return false;
+      }
+      final results = await ref
+          .read(tcpPingProvider.notifier)
+          .pingAll(targets, deadline: const Duration(seconds: 4));
+      final fastest = fastestPingNode(results);
+      if (fastest == null) {
+        return false;
+      }
+      await ref
+          .read(proxiesActionProvider.notifier)
+          .changeProxy(groupName: freeVpnProxyGroup, proxyName: fastest);
+      state = state.copyWith(autoNode: fastest);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _selectSmartGroupFallback() async {
+    state = state.copyWith(clearAutoNode: true);
+    await ref
+        .read(proxiesActionProvider.notifier)
+        .changeProxy(
+          groupName: freeVpnProxyGroup,
+          proxyName: freeVpnSmartGroup,
+        );
+    if (ref.read(isStartProvider)) {
+      _delayTestSmartGroup();
+    }
+  }
+
   Future<void> connect() async {
     if (state.busy || ref.read(isStartProvider)) {
       return;
@@ -561,6 +666,20 @@ class FreeVpnController extends Notifier<FreeVpnState>
         return;
       }
       await _ensureSelection();
+      // Ping before the tunnel starts so the measurement is direct.
+      // Smart selection picks the fastest node; a manual selection is
+      // respected and only measured for the home delay display.
+      final selection = rememberedSelection;
+      var smartFallback = false;
+      if (selection == freeVpnSmartGroup) {
+        smartFallback = !await _autoSelectFastestNode();
+        if (smartFallback) {
+          await _selectSmartGroupFallback();
+        }
+      } else {
+        state = state.copyWith(clearAutoNode: true);
+        await pingNode(selection);
+      }
       final started = await ref
           .read(setupActionProvider.notifier)
           .setRunning(true, initialize: !ref.read(initProvider));
@@ -573,7 +692,9 @@ class FreeVpnController extends Notifier<FreeVpnState>
       }
       _reporter.observe(ref.read(totalTrafficProvider));
       _startTrafficTimer();
-      _delayTestSmartGroup();
+      if (smartFallback) {
+        _delayTestSmartGroup();
+      }
       unawaited(
         maybeShowFreeVpnBatteryPrompt(
           isIgnored: () => ref.read(batteryOptimizationIgnoredProvider.future),
@@ -598,6 +719,14 @@ class FreeVpnController extends Notifier<FreeVpnState>
       await ref.read(setupActionProvider.notifier).setRunning(false);
       _trafficTimer?.cancel();
       _trafficTimer = null;
+      if (state.autoNode != null) {
+        // The picked node was this connection's smart choice, not a manual
+        // selection; restore smart so reconnecting pings and picks again.
+        ref
+            .read(profilesActionProvider.notifier)
+            .updateCurrentSelectedMap(freeVpnProxyGroup, freeVpnSmartGroup);
+        state = state.copyWith(clearAutoNode: true);
+      }
       final pending = _pendingConfig;
       if (pending != null) {
         await _applyConfig(pending);
@@ -629,12 +758,17 @@ class FreeVpnController extends Notifier<FreeVpnState>
       await connect();
       return;
     }
+    if (proxyName == freeVpnSmartGroup) {
+      if (!await _autoSelectFastestNode()) {
+        await _selectSmartGroupFallback();
+      }
+      return;
+    }
+    state = state.copyWith(clearAutoNode: true);
     await ref
         .read(proxiesActionProvider.notifier)
         .changeProxy(groupName: freeVpnProxyGroup, proxyName: proxyName);
-    if (proxyName == freeVpnSmartGroup) {
-      _delayTestSmartGroup();
-    }
+    unawaited(pingNode(proxyName));
   }
 
   Future<void> setGlobalMode(bool global) async {
@@ -718,6 +852,8 @@ class FreeVpnController extends Notifier<FreeVpnState>
       _trafficTimer?.cancel();
       _deviceTimer?.cancel();
       _pendingConfig = null;
+      _pingTargetsCache = null;
+      ref.read(tcpPingProvider.notifier).clear();
       _reporter.reset();
       await _client.logout();
       state = const FreeVpnState(status: FreeVpnAuthStatus.loggedOut);

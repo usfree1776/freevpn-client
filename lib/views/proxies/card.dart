@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -70,7 +71,7 @@ class ProxyCard extends ConsumerWidget {
       return SizedBox(
         height: measure.textHeight(AppTextStyle.subheadline) * 1,
         child: EmojiText(
-          proxy.name,
+          displayNodeName(proxy.name),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTextStyle.subheadline.of(context),
@@ -80,7 +81,7 @@ class ProxyCard extends ConsumerWidget {
       return SizedBox(
         height: measure.textHeight(AppTextStyle.subheadline) * 2,
         child: EmojiText(
-          proxy.name,
+          displayNodeName(proxy.name),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: AppTextStyle.subheadline.of(context),
@@ -139,11 +140,10 @@ class ProxyCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final measure = globalState.measure;
     final isLoose = type == ProxyCardType.loose;
-    final delayText = _DelayText(
-      proxy: proxy,
-      testUrl: testUrl,
-      alignment: isLoose ? Alignment.centerLeft : Alignment.centerRight,
-    );
+    final alignment = isLoose ? Alignment.centerLeft : Alignment.centerRight;
+    final delayText = groupName == freeVpnProxyGroup
+        ? _TcpPingText(proxyName: proxy.name, alignment: alignment)
+        : _DelayText(proxy: proxy, testUrl: testUrl, alignment: alignment);
     final proxyNameText = _buildProxyNameText(context);
     final typeStyle = AppTextStyle.footnote
         .of(context)
@@ -172,7 +172,11 @@ class ProxyCard extends ConsumerWidget {
                 Flexible(
                   flex: 1,
                   child: TooltipText(
-                    text: Text(proxy.type, maxLines: 1, style: typeStyle),
+                    text: Text(
+                      displayProxyType(proxy.type),
+                      maxLines: 1,
+                      style: typeStyle,
+                    ),
                   ),
                 ),
                 delayText,
@@ -254,7 +258,9 @@ class _ProxyDesc extends ConsumerWidget {
           )
         : proxy.name;
     return EmojiText(
-      nodeName == proxy.name ? proxy.type : '${proxy.type}($nodeName)',
+      nodeName == proxy.name
+          ? displayProxyType(proxy.type)
+          : '${displayProxyType(proxy.type)}(${displayNodeName(nodeName)})',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: style,
@@ -405,6 +411,80 @@ class _DelayTextState extends ConsumerState<_DelayText> {
                   ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// TCP ping result for a FreeVPN node, in place of the HTTP delay test.
+/// The smart group row shows the fastest node's time; tapping retests.
+class _TcpPingText extends ConsumerWidget {
+  const _TcpPingText({required this.proxyName, required this.alignment});
+
+  final String proxyName;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final slot = globalState.measure.textHeight(AppTextStyle.footnote);
+    final isSmartGroup = proxyName == freeVpnSmartGroup;
+    final ping = ref.watch(
+      tcpPingProvider.select((state) {
+        if (isSmartGroup) {
+          final fastest = fastestPingNode(state.results);
+          return (
+            ms: fastest == null ? null : state.results[fastest],
+            tested: state.results.isNotEmpty,
+            testing: state.isTesting,
+          );
+        }
+        return (
+          ms: state.results[proxyName],
+          tested: state.results.containsKey(proxyName),
+          testing: state.testing.contains(proxyName),
+        );
+      }),
+    );
+    void retest() {
+      final controller = ref.read(freeVpnControllerProvider.notifier);
+      unawaited(
+        isSmartGroup
+            ? controller.pingAllNodes()
+            : controller.pingNode(proxyName),
+      );
+    }
+
+    return SizedBox(
+      height: slot,
+      child: FadeBox(
+        alignment: alignment,
+        child: ping.testing
+            ? SizedBox(
+                height: slot,
+                width: slot,
+                child: ActivityIndicator(size: slot),
+              )
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: retest,
+                child: ping.ms != null || ping.tested
+                    ? Text(
+                        ping.ms != null ? '${ping.ms} ms' : '超时',
+                        maxLines: 1,
+                        style: AppTextStyle.caption2
+                            .of(context, emphasized: true)
+                            .copyWith(
+                              overflow: TextOverflow.ellipsis,
+                              color: context.colorScheme.delayColor(
+                                ping.ms ?? -1,
+                              ),
+                            ),
+                      )
+                    : HoverTooltip(
+                        message: '测速',
+                        child: GlyphIcon(AppGlyphs.bolt, size: slot),
+                      ),
+              ),
       ),
     );
   }

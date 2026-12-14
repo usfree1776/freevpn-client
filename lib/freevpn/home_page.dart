@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
 import 'freevpn_controller.dart';
+import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
 
 class FreeVpnHomePage extends ConsumerWidget {
@@ -33,19 +34,34 @@ class FreeVpnHomePage extends ConsumerWidget {
         ? freeVpnSmartGroup
         : selected;
     final smartNow = groups.getGroup(freeVpnSmartGroup)?.now;
-    final currentLine = selection == freeVpnSmartGroup
-        ? (smartNow == null || smartNow.isEmpty
-              ? freeVpnSmartGroup
-              : '$freeVpnSmartGroup · $smartNow')
-        : selection;
-    final delayName = selection == freeVpnSmartGroup ? smartNow : selection;
+    final autoNode = state.autoNode;
+    final String currentLine;
+    final String? delayName;
+    if (autoNode != null) {
+      currentLine = '$freeVpnSmartGroup · ${displayNodeName(autoNode)}';
+      delayName = autoNode;
+    } else if (selection == freeVpnSmartGroup) {
+      final now = smartNow == null || smartNow.isEmpty ? null : smartNow;
+      currentLine = now == null
+          ? freeVpnSmartGroup
+          : '$freeVpnSmartGroup · ${displayNodeName(now)}';
+      delayName = now;
+    } else {
+      currentLine = displayNodeName(selection);
+      delayName = selection;
+    }
     final controller = ref.read(freeVpnControllerProvider.notifier);
     final cumulativeUp = state.traffic.totalUp + state.unreportedUp;
     final cumulativeDown = state.traffic.totalDown + state.unreportedDown;
     return Scaffold(
       title: '首页',
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          context.contentTopPadding,
+          16,
+          24 + context.bottomInset,
+        ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -53,64 +69,170 @@ class FreeVpnHomePage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                Text(running ? '已连接' : '未连接', textAlign: TextAlign.center),
-                Text('当前线路：$currentLine', textAlign: TextAlign.center),
-                if (delayName != null && delayName.isNotEmpty)
-                  _DelayLine(proxyName: delayName),
                 if (state.hasPendingConfig)
-                  const Text('有新配置，将在下次连接时生效', textAlign: TextAlign.center),
+                  const _NoticeBanner('有新配置，将在下次连接时生效'),
                 if (state.usingCachedConfig)
-                  const Text('服务器暂时连不上，已使用本地缓存线路', textAlign: TextAlign.center),
+                  const _NoticeBanner('服务器暂时连不上，已使用本地缓存线路'),
                 if (state.message != null && state.message!.isNotEmpty)
-                  Text(state.message!, textAlign: TextAlign.center),
-                FilledButton(
-                  onPressed: state.busy
-                      ? null
-                      : () => unawaited(
-                          running
-                              ? controller.disconnect()
-                              : controller.connect(),
-                        ),
-                  child: Text(state.busy ? '处理中…' : (running ? '断开连接' : '连接')),
+                  _NoticeBanner(state.message!),
+                _StatusCard(
+                  running: running,
+                  busy: state.busy,
+                  currentLine: currentLine,
+                  delayName: delayName,
                 ),
-                const Text('路由模式'),
+                SizedBox(
+                  height: 56,
+                  child: FilledButton(
+                    style: ButtonStyle(
+                      textStyle: AppTextStyle.headline.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                    onPressed: state.busy
+                        ? null
+                        : () => unawaited(
+                            running
+                                ? controller.disconnect()
+                                : controller.connect(),
+                          ),
+                    child: Text(
+                      state.busy ? '处理中…' : (running ? '断开连接' : '连接'),
+                    ),
+                  ),
+                ),
+                _RoutingCard(
+                  global: mode == Mode.global,
+                  onChanged: (global) =>
+                      unawaited(controller.setGlobalMode(global)),
+                ),
                 Row(
                   spacing: 12,
                   children: [
                     Expanded(
-                      child: _ModeButton(
-                        label: '智能路由',
-                        selected: mode != Mode.global,
-                        onPressed: () =>
-                            unawaited(controller.setGlobalMode(false)),
+                      child: _TrafficCard(
+                        title: '本次连接',
+                        up: total.up.toInt(),
+                        down: total.down.toInt(),
                       ),
                     ),
                     Expanded(
-                      child: _ModeButton(
-                        label: '代理全局',
-                        selected: mode == Mode.global,
-                        onPressed: () =>
-                            unawaited(controller.setGlobalMode(true)),
+                      child: _TrafficCard(
+                        title: '账号累计',
+                        up: cumulativeUp,
+                        down: cumulativeDown,
+                        showTotal: true,
                       ),
                     ),
                   ],
-                ),
-                const Text('智能路由：国内网站直连，国外走代理。代理全局：全部流量走代理。'),
-                const Text('流量'),
-                Text(
-                  '本次连接：上传 ${freeVpnFormatBytes(total.up)}，'
-                  '下载 ${freeVpnFormatBytes(total.down)}',
-                ),
-                Text(
-                  '账号累计：上传 ${freeVpnFormatBytes(cumulativeUp)}，'
-                  '下载 ${freeVpnFormatBytes(cumulativeDown)}，'
-                  '合计 ${freeVpnFormatBytes(cumulativeUp + cumulativeDown)}',
                 ),
                 if (state.ads.isNotEmpty) _AdBanner(ads: state.ads),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
+        shape: AppShape.all(AppCorner.lg),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Text(
+          message,
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(color: context.colorScheme.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({
+    required this.running,
+    required this.busy,
+    required this.currentLine,
+    required this.delayName,
+  });
+
+  final bool running;
+  final bool busy;
+  final String currentLine;
+  final String? delayName;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return Card(
+      inert: true,
+      radius: AppCorner.xl,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: ShapeDecoration(
+                  color: running
+                      ? colorScheme.success
+                      : colorScheme.onSurfaceVariant.opacity38,
+                  shape: AppShape.full,
+                ),
+              ),
+              Text(
+                busy ? '处理中…' : (running ? '已连接' : '未连接'),
+                style: AppTextStyle.headline
+                    .of(context, emphasized: true)
+                    .copyWith(color: colorScheme.onSurface),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '当前线路',
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 4),
+          EmojiText(
+            currentLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyle.title3
+                .of(context, emphasized: true)
+                .copyWith(color: colorScheme.onSurface),
+          ),
+          const SizedBox(height: 8),
+          if (delayName != null && delayName!.isNotEmpty)
+            _DelayLine(proxyName: delayName!)
+          else
+            Text(
+              '延迟：—',
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+        ],
       ),
     );
   }
@@ -123,33 +245,142 @@ class _DelayLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final delay = ref.watch(delayProvider(proxyName: proxyName));
-    final text = delay == null
-        ? '延迟：-'
-        : delay > 0
-        ? '延迟：$delay ms'
-        : '延迟：超时';
-    return Text(text, textAlign: TextAlign.center);
+    final ping = ref.watch(
+      tcpPingProvider.select(
+        (state) => (
+          ms: state.results[proxyName],
+          tested: state.results.containsKey(proxyName),
+          testing: state.testing.contains(proxyName),
+        ),
+      ),
+    );
+    final colorScheme = context.colorScheme;
+    final String text;
+    final Color color;
+    if (ping.testing) {
+      text = '延迟：测速中…';
+      color = colorScheme.onSurfaceVariant;
+    } else if (ping.ms != null) {
+      text = '延迟：${ping.ms} ms';
+      color = colorScheme.delayColor(ping.ms) ?? colorScheme.onSurface;
+    } else if (ping.tested) {
+      text = '延迟：超时';
+      color = colorScheme.error;
+    } else {
+      text = '延迟：—';
+      color = colorScheme.onSurfaceVariant;
+    }
+    return Text(
+      text,
+      style: AppTextStyle.subheadline
+          .of(context, emphasized: true)
+          .copyWith(color: color),
+    );
   }
 }
 
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
+class _RoutingCard extends StatelessWidget {
+  const _RoutingCard({required this.global, required this.onChanged});
 
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
+  final bool global;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    if (selected) {
-      return FilledButton(onPressed: onPressed, child: Text(label));
+    final colorScheme = context.colorScheme;
+    return Card(
+      inert: true,
+      radius: AppCorner.xl,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '路由模式',
+            style: AppTextStyle.headline
+                .of(context, emphasized: true)
+                .copyWith(color: colorScheme.onSurface),
+          ),
+          const SizedBox(height: 12),
+          ConnectedButtonBar<bool>(
+            segments: const [(false, '智能路由'), (true, '代理全局')],
+            value: global,
+            onChanged: onChanged,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            global ? '全部流量走代理，国内网站也走代理。' : '国内网站直连，国外网站走代理，速度更快。',
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrafficCard extends StatelessWidget {
+  const _TrafficCard({
+    required this.title,
+    required this.up,
+    required this.down,
+    this.showTotal = false,
+  });
+
+  final String title;
+  final int up;
+  final int down;
+  final bool showTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    Widget row(String label, int bytes) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        spacing: 8,
+        children: [
+          Text(
+            label,
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+          Flexible(
+            child: Text(
+              freeVpnFormatBytes(bytes),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.subheadline
+                  .of(context, emphasized: true)
+                  .copyWith(color: colorScheme.onSurface),
+            ),
+          ),
+        ],
+      );
     }
-    return TextButton(onPressed: onPressed, child: Text(label));
+
+    return Card(
+      inert: true,
+      radius: AppCorner.xl,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Text(
+            title,
+            style: AppTextStyle.headline
+                .of(context, emphasized: true)
+                .copyWith(color: colorScheme.onSurface),
+          ),
+          row('上传', up),
+          row('下载', down),
+          if (showTotal) row('合计', up + down),
+        ],
+      ),
+    );
   }
 }
 
@@ -164,26 +395,42 @@ class _AdBanner extends StatelessWidget {
     final pool = banners.isEmpty ? ads : banners;
     final sorted = [...pool]..sort((a, b) => b.weight.compareTo(a.weight));
     final ad = sorted.first;
-    return GestureDetector(
-      onTap: () {
-        if (ad.linkUrl.isNotEmpty) {
-          unawaited(dialogs.openUrl(ad.linkUrl));
-        }
-      },
+    final colorScheme = context.colorScheme;
+    return Card(
+      inert: ad.linkUrl.isEmpty,
+      radius: AppCorner.xl,
+      padding: const EdgeInsets.all(12),
+      onPressed: ad.linkUrl.isEmpty
+          ? null
+          : () => unawaited(dialogs.openUrl(ad.linkUrl)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
           if (ad.imageUrl.isNotEmpty)
-            Image.network(
-              ad.imageUrl,
-              height: 120,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) =>
-                  const SizedBox.shrink(),
+            ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(AppCorner.lg),
+              child: Image.network(
+                ad.imageUrl,
+                height: 120,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    const SizedBox.shrink(),
+              ),
             ),
-          if (ad.title.isNotEmpty) Text(ad.title),
-          const Text('广告'),
+          if (ad.title.isNotEmpty)
+            Text(
+              ad.title,
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: colorScheme.onSurface),
+            ),
+          Text(
+            '广告',
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );

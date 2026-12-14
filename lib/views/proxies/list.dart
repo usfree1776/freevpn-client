@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -28,6 +31,10 @@ class ProxiesListView extends ConsumerStatefulWidget {
 }
 
 class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
+  // FreeVPN has a single group; open it on the first visit of a session.
+  // Collapsing it afterwards sticks until the next launch.
+  static bool _autoExpanded = false;
+
   late final ScrollController _controller;
   int _columns = 1;
   int _groupColumns = 1;
@@ -37,6 +44,28 @@ class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
   void initState() {
     super.initState();
     _controller = sheetScrollController(context);
+    if (!_autoExpanded) {
+      ref.listenManual(
+        proxiesListStateProvider.select(
+          (state) =>
+              state.groups.any((group) => group.name == freeVpnProxyGroup),
+        ),
+        (_, hasProxyGroup) {
+          if (!hasProxyGroup || _autoExpanded) {
+            return;
+          }
+          _autoExpanded = true;
+          final unfoldSet = ref.read(unfoldSetProvider);
+          if (!unfoldSet.contains(freeVpnProxyGroup)) {
+            ref.read(proxiesActionProvider.notifier).updateCurrentUnfoldSet({
+              ...unfoldSet,
+              freeVpnProxyGroup,
+            });
+          }
+        },
+        fireImmediately: true,
+      );
+    }
   }
 
   @override
@@ -582,9 +611,14 @@ class ListHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groupName = group.name;
-    final isDelayTesting = ref.watch(
-      delayTestingGroupsProvider.select((state) => state.contains(groupName)),
-    );
+    final isFreeVpnGroup = groupName == freeVpnProxyGroup;
+    final isDelayTesting = isFreeVpnGroup
+        ? ref.watch(tcpPingProvider.select((state) => state.isTesting))
+        : ref.watch(
+            delayTestingGroupsProvider.select(
+              (state) => state.contains(groupName),
+            ),
+          );
     final colorScheme = context.colorScheme;
     final level = floating > 0
         ? SurfaceLevel.floatingOf(colorScheme)
@@ -604,7 +638,10 @@ class ListHeader extends ConsumerWidget {
             Flexible(
               child: Row(
                 children: [
-                  _GroupIcon(src: group.icon, name: groupName),
+                  _GroupIcon(
+                    src: group.icon,
+                    name: displayGroupName(groupName),
+                  ),
                   Flexible(child: _GroupSummary(groupName: groupName)),
                 ],
               ),
@@ -613,14 +650,21 @@ class ListHeader extends ConsumerWidget {
               isExpand: isExpand,
               unfold: unfold,
               isDelayTesting: isDelayTesting,
-              groupType: group.type.name,
+              isFreeVpnGroup: isFreeVpnGroup,
+              groupType: displayProxyType(group.type.name),
               onScrollToSelected: () {
                 onScrollToSelected(groupName);
               },
               onDelayTest: () {
-                ref
-                    .read(proxiesActionProvider.notifier)
-                    .delayTestPageGroup(groupName);
+                if (isFreeVpnGroup) {
+                  unawaited(
+                    ref.read(freeVpnControllerProvider.notifier).pingAllNodes(),
+                  );
+                } else {
+                  ref
+                      .read(proxiesActionProvider.notifier)
+                      .delayTestPageGroup(groupName);
+                }
               },
               onToggle: () {
                 onChange(groupName);
@@ -748,7 +792,7 @@ class _GroupSummary extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         EmojiText(
-          groupName,
+          displayGroupName(groupName),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTextStyle.callout.of(context, emphasized: true),
@@ -773,8 +817,13 @@ class _SelectedProxyName extends ConsumerWidget {
     if (proxyName.isEmpty) {
       return const SizedBox.shrink();
     }
+    final autoNode = groupName == freeVpnProxyGroup
+        ? ref.watch(freeVpnControllerProvider.select((state) => state.autoNode))
+        : null;
     return EmojiText(
-      proxyName,
+      autoNode != null && autoNode == proxyName
+          ? '$freeVpnSmartGroup · ${displayNodeName(proxyName)}'
+          : displayNodeName(proxyName),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: AppTextStyle.caption1.of(context, emphasized: true).toLight,
@@ -787,6 +836,7 @@ class _GroupActions extends StatelessWidget {
     required this.isExpand,
     required this.unfold,
     required this.isDelayTesting,
+    required this.isFreeVpnGroup,
     required this.groupType,
     required this.onScrollToSelected,
     required this.onDelayTest,
@@ -796,6 +846,7 @@ class _GroupActions extends StatelessWidget {
   final bool isExpand;
   final Animation<double> unfold;
   final bool isDelayTesting;
+  final bool isFreeVpnGroup;
   final String groupType;
   final VoidCallback onScrollToSelected;
   final VoidCallback onDelayTest;
@@ -803,36 +854,40 @@ class _GroupActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final delayTestButton = IconButton(
+      tooltip: isFreeVpnGroup ? '测速' : context.appLocalizations.delayTest,
+      onPressed: isDelayTesting ? null : onDelayTest,
+      icon: isDelayTesting
+          ? const ActivityIndicator(size: 24)
+          : const GlyphIcon(AppGlyphs.bolt),
+    );
     return TonalButtonTheme(
       size: TonalButtonSize.compact,
       child: Row(
         children: [
-          if (isExpand)
-            TonalButtonGroup(
-              size: TonalButtonSize.compact,
-              children: [
-                IconButton(
-                  tooltip: context.appLocalizations.scrollToSelected,
-                  onPressed: onScrollToSelected,
-                  iconSize: 19,
-                  icon: const GlyphIcon(AppGlyphs.locate),
-                ),
-                IconButton(
-                  tooltip: context.appLocalizations.delayTest,
-                  onPressed: isDelayTesting ? null : onDelayTest,
-                  icon: isDelayTesting
-                      ? const ActivityIndicator(size: 24)
-                      : const GlyphIcon(AppGlyphs.bolt),
-                ),
-              ],
-            )
-          else
+          if (!isExpand)
             Text(
               groupType,
               style: AppTextStyle.caption1
                   .of(context, emphasized: true)
                   .toLight,
             ),
+          if (isExpand || isFreeVpnGroup) ...[
+            if (!isExpand) const SizedBox(width: 6),
+            TonalButtonGroup(
+              size: TonalButtonSize.compact,
+              children: [
+                if (isExpand)
+                  IconButton(
+                    tooltip: context.appLocalizations.scrollToSelected,
+                    onPressed: onScrollToSelected,
+                    iconSize: 19,
+                    icon: const GlyphIcon(AppGlyphs.locate),
+                  ),
+                delayTestButton,
+              ],
+            ),
+          ],
           const SizedBox(width: 6),
           ElasticPress(
             child: IconButton(

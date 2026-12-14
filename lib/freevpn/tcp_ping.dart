@@ -1,0 +1,232 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:fl_clash/common/yaml.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Display-only cleanup for node names from older cached profiles, whose
+/// names still carry the source branding the backend no longer sends.
+String displayNodeName(String name) {
+  var result = name.replaceAll('官方优选', '线路');
+  result = result.replaceAll(
+    RegExp(r'(?<![A-Za-z])CF(?![A-Za-z])', caseSensitive: false),
+    '',
+  );
+  result = result
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .replaceFirst(RegExp(r'^[-·|]\s*'), '');
+  return result.isEmpty ? name : result;
+}
+
+/// Display-only group name; internal core group names never change.
+String displayGroupName(String name) {
+  return switch (name) {
+    'PROXY' => '线路选择',
+    'GLOBAL' => '全局',
+    _ => displayNodeName(name),
+  };
+}
+
+/// Display-only proxy/group type label.
+String displayProxyType(String type) {
+  return switch (type) {
+    'Selector' => '手动选择',
+    'URLTest' => '智能选择',
+    'Fallback' => '自动切换',
+    'LoadBalance' => '负载均衡',
+    _ => type,
+  };
+}
+
+class TcpPingTarget {
+  const TcpPingTarget({
+    required this.name,
+    required this.server,
+    required this.port,
+  });
+
+  final String name;
+  final String server;
+  final int port;
+}
+
+/// Node endpoints from the saved profile YAML (`proxies:` entries).
+/// Server and port stay in memory for the ping only; never displayed.
+List<TcpPingTarget> parseProxyTargets(String yamlContent) {
+  final Object? root;
+  try {
+    root = loadPlainYaml(yamlContent);
+  } catch (_) {
+    return const [];
+  }
+  if (root is! Map) {
+    return const [];
+  }
+  final proxies = root['proxies'];
+  if (proxies is! List) {
+    return const [];
+  }
+  final targets = <TcpPingTarget>[];
+  final seen = <String>{};
+  for (final entry in proxies) {
+    if (entry is! Map) {
+      continue;
+    }
+    final name = entry['name']?.toString() ?? '';
+    final server = entry['server']?.toString() ?? '';
+    final rawPort = entry['port'];
+    final port = rawPort is int
+        ? rawPort
+        : int.tryParse(rawPort?.toString() ?? '');
+    if (name.isEmpty ||
+        server.isEmpty ||
+        port == null ||
+        port <= 0 ||
+        port > 65535 ||
+        !seen.add(name)) {
+      continue;
+    }
+    targets.add(TcpPingTarget(name: name, server: server, port: port));
+  }
+  return targets;
+}
+
+/// TCP connect time in milliseconds, or null when unreachable in time.
+Future<int?> tcpPingMs(
+  TcpPingTarget target, {
+  Duration timeout = const Duration(milliseconds: 2500),
+}) async {
+  final stopwatch = Stopwatch()..start();
+  Socket? socket;
+  try {
+    socket = await Socket.connect(target.server, target.port, timeout: timeout);
+    stopwatch.stop();
+    return max(1, stopwatch.elapsedMilliseconds);
+  } catch (_) {
+    return null;
+  } finally {
+    socket?.destroy();
+  }
+}
+
+/// Fastest reachable node name in [results], or null when none answered.
+String? fastestPingNode(Map<String, int?> results) {
+  String? bestName;
+  var bestMs = 1 << 62;
+  for (final entry in results.entries) {
+    final ms = entry.value;
+    if (ms != null && ms < bestMs) {
+      bestMs = ms;
+      bestName = entry.key;
+    }
+  }
+  return bestName;
+}
+
+class TcpPingState {
+  const TcpPingState({
+    this.results = const {},
+    this.testing = const {},
+    this.isTesting = false,
+  });
+
+  /// Last measured connect time per node name; null means it timed out.
+  /// A name absent from the map has not been tested yet.
+  final Map<String, int?> results;
+  final Set<String> testing;
+  final bool isTesting;
+
+  TcpPingState copyWith({
+    Map<String, int?>? results,
+    Set<String>? testing,
+    bool? isTesting,
+  }) {
+    return TcpPingState(
+      results: results ?? this.results,
+      testing: testing ?? this.testing,
+      isTesting: isTesting ?? this.isTesting,
+    );
+  }
+}
+
+final tcpPingProvider = NotifierProvider<TcpPingNotifier, TcpPingState>(
+  TcpPingNotifier.new,
+);
+
+class TcpPingNotifier extends Notifier<TcpPingState> {
+  int _runId = 0;
+
+  @override
+  TcpPingState build() => const TcpPingState();
+
+  void clear() {
+    _runId++;
+    state = const TcpPingState();
+  }
+
+  Future<int?> pingOne(
+    TcpPingTarget target, {
+    Duration timeout = const Duration(milliseconds: 2500),
+  }) async {
+    final run = ++_runId;
+    state = state.copyWith(testing: {target.name}, isTesting: true);
+    final ms = await tcpPingMs(target, timeout: timeout);
+    if (run == _runId) {
+      state = state.copyWith(
+        results: {...state.results, target.name: ms},
+        testing: const {},
+        isTesting: false,
+      );
+    }
+    return ms;
+  }
+
+  /// Pings every target with bounded concurrency, publishing each result as
+  /// it lands. Targets not started before [deadline] are left out of the
+  /// returned map; a newer run supersedes this one's state updates.
+  Future<Map<String, int?>> pingAll(
+    List<TcpPingTarget> targets, {
+    Duration timeout = const Duration(milliseconds: 2500),
+    Duration? deadline,
+    int concurrency = 8,
+  }) async {
+    final run = ++_runId;
+    final results = <String, int?>{};
+    if (targets.isEmpty) {
+      state = state.copyWith(testing: const {}, isTesting: false);
+      return results;
+    }
+    state = state.copyWith(
+      testing: {for (final target in targets) target.name},
+      isTesting: true,
+    );
+    final startedAt = DateTime.now();
+    var nextIndex = 0;
+    Future<void> worker() async {
+      while (nextIndex < targets.length) {
+        if (deadline != null &&
+            DateTime.now().difference(startedAt) >= deadline) {
+          return;
+        }
+        final target = targets[nextIndex++];
+        final ms = await tcpPingMs(target, timeout: timeout);
+        results[target.name] = ms;
+        if (run == _runId) {
+          state = state.copyWith(
+            results: {...state.results, target.name: ms},
+            testing: {...state.testing}..remove(target.name),
+          );
+        }
+      }
+    }
+
+    final workers = min(concurrency, targets.length);
+    await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+    if (run == _runId) {
+      state = state.copyWith(testing: const {}, isTesting: false);
+    }
+    return results;
+  }
+}

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -150,7 +151,7 @@ class _GroupTabsState extends State<GroupTabs> {
             items: [
               for (final (index, group) in widget.groups.indexed)
                 PopupMenuItem(
-                  label: group.name,
+                  label: displayGroupName(group.name),
                   checked: index == widget.controller.index,
                   onPressed: () => _select(index),
                 ),
@@ -180,7 +181,7 @@ class _GroupTabsState extends State<GroupTabs> {
             end: index < last ? _tabSpacing : 0,
           ),
           child: _GroupTab(
-            name: groups[index].name,
+            name: displayGroupName(groups[index].name),
             index: index,
             selected: _selected,
             onPressed: () => _select(index),
@@ -268,7 +269,7 @@ class _TabExtents {
       context,
       const EdgeInsets.symmetric(horizontal: _tabPadding),
     ).horizontal;
-    final names = [for (final group in groups) group.name];
+    final names = [for (final group in groups) displayGroupName(group.name)];
     final key = (
       _NamesKey(names),
       style,
