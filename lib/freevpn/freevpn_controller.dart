@@ -18,6 +18,9 @@ const freeVpnSmartGroup = '智能线路';
 
 enum FreeVpnAuthStatus { unknown, loggedOut, loggedIn, disabled }
 
+/// Outcome of a manual node refresh, for the UI toast.
+typedef FreeVpnRefreshResult = ({String message, bool success});
+
 class FreeVpnState {
   const FreeVpnState({
     this.status = FreeVpnAuthStatus.unknown,
@@ -33,6 +36,7 @@ class FreeVpnState {
     this.isGuest = false,
     this.usingCachedConfig = false,
     this.autoNode,
+    this.refreshingNodes = false,
   });
 
   final FreeVpnAuthStatus status;
@@ -56,6 +60,9 @@ class FreeVpnState {
   /// connect pings and picks again.
   final String? autoNode;
 
+  /// A manual 刷新节点 fetch/apply is in flight; buttons disable.
+  final bool refreshingNodes;
+
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
   List<FreeVpnAd> get ads => config?.ads ?? const [];
@@ -76,6 +83,7 @@ class FreeVpnState {
     bool? usingCachedConfig,
     String? autoNode,
     bool clearAutoNode = false,
+    bool? refreshingNodes,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -91,6 +99,7 @@ class FreeVpnState {
       isGuest: isGuest ?? this.isGuest,
       usingCachedConfig: usingCachedConfig ?? this.usingCachedConfig,
       autoNode: clearAutoNode ? null : autoNode ?? this.autoNode,
+      refreshingNodes: refreshingNodes ?? this.refreshingNodes,
     );
   }
 }
@@ -318,6 +327,120 @@ class FreeVpnController extends Notifier<FreeVpnState>
     } finally {
       _syncing = false;
     }
+  }
+
+  /// Manual 刷新节点: force-fetch bypassing the ETag and apply at once,
+  /// connected or not. applyProfile hot-pushes the config to the core
+  /// without stopping the listener or the VPN tunnel (the redeem flow
+  /// already relies on this), and _ensureSelection re-asserts the
+  /// remembered selection, so a live connection keeps its node. Any
+  /// failure keeps the existing nodes and session untouched; only a
+  /// dead guest token is silently re-minted, as in syncConfig.
+  Future<FreeVpnRefreshResult> refreshNodes() async {
+    const failure = (message: '刷新失败，已保留原节点', success: false);
+    if (state.refreshingNodes) {
+      return (message: '正在刷新节点…', success: true);
+    }
+    if (!state.isLoggedIn) {
+      return failure;
+    }
+    if (state.busy) {
+      return (message: '正在处理中，请稍后再刷新', success: false);
+    }
+    state = state.copyWith(refreshingNodes: true);
+    try {
+      // Let an in-flight periodic sync land first; _syncing then
+      // blocks the next one until the refresh is done.
+      for (var i = 0; _syncing && i < 75; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (_syncing) {
+        return failure;
+      }
+      _syncing = true;
+      try {
+        return await _refreshNodesOnce(allowGuestRetry: true);
+      } finally {
+        _syncing = false;
+      }
+    } finally {
+      state = state.copyWith(refreshingNodes: false);
+    }
+  }
+
+  Future<FreeVpnRefreshResult> _refreshNodesOnce({
+    required bool allowGuestRetry,
+  }) async {
+    const failure = (message: '刷新失败，已保留原节点', success: false);
+    final FreeVpnClientConfig config;
+    try {
+      final result = await _client.fetchConfig(force: true);
+      final fetched = result.config;
+      if (result.notModified || fetched == null) {
+        return failure;
+      }
+      config = fetched;
+    } on FreeVpnApiException catch (e) {
+      if (e.isUnauthorized && allowGuestRetry && state.isGuest) {
+        if (await _reguest()) {
+          return _refreshNodesOnce(allowGuestRetry: false);
+        }
+      }
+      state = state.copyWith(message: failure.message);
+      return failure;
+    } catch (_) {
+      state = state.copyWith(message: failure.message);
+      return failure;
+    }
+    final count = freeVpnNodeCount(config);
+    if (freeVpnConfigUnchanged(state.config, config) &&
+        _freeVpnProfile != null) {
+      _pendingConfig = null;
+      state = state.copyWith(
+        config: config,
+        traffic: config.traffic,
+        hasPendingConfig: false,
+        usingCachedConfig: false,
+        clearMessage: true,
+      );
+      return (message: '已是最新，共 $count 个节点', success: true);
+    }
+    final wasConnected = ref.read(isStartProvider);
+    try {
+      await _applyConfig(config);
+    } catch (_) {
+      state = state.copyWith(message: failure.message);
+      return failure;
+    }
+    _pendingConfig = null;
+    final autoNode = state.autoNode;
+    final members =
+        ref.read(groupsProvider).getGroup(freeVpnProxyGroup)?.all ?? const [];
+    final autoNodeGone =
+        autoNode != null && !members.any((proxy) => proxy.name == autoNode);
+    state = state.copyWith(
+      config: config,
+      traffic: config.traffic,
+      hasPendingConfig: false,
+      usingCachedConfig: false,
+      clearMessage: true,
+      clearAutoNode: autoNodeGone,
+    );
+    // _applyConfig cleared the stale TCP ping results; measure the
+    // new node set so the node page and home delay refill.
+    unawaited(pingAllNodes());
+    if (wasConnected && !ref.read(isStartProvider)) {
+      final restarted = await ref
+          .read(setupActionProvider.notifier)
+          .setRunning(true);
+      return (
+        message: restarted
+            ? '已更新，共 $count 个节点，已自动重新连接'
+            : '已更新，共 $count 个节点，请手动重新连接',
+        success: restarted,
+      );
+    }
+    return (message: '已更新，共 $count 个节点', success: true);
   }
 
   Future<bool> _syncConfigOnce({

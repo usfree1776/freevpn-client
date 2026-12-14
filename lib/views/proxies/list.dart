@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/refresh_nodes_button.dart';
 import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -22,6 +23,7 @@ const _liftDistance = 16.0;
 const _groupMinWidth = 360.0;
 const _groupMaxColumns = 3;
 const _lastRowGrowth = _headerInset - proxyGridSpacing;
+const _refreshRowExtent = 48.0;
 
 class ProxiesListView extends ConsumerStatefulWidget {
   const ProxiesListView({super.key});
@@ -89,7 +91,7 @@ class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
     final state = ref.read(proxiesListStateProvider);
     final offsets = <double>[];
     final rowExtent = getRowExtent(state.proxyCardType);
-    final columnOffsets = List.filled(_groupColumns, 0.0);
+    final columnOffsets = List.filled(_groupColumns, _refreshRowExtent);
     for (final (index, group) in state.groups.indexed) {
       final column = index % _groupColumns;
       offsets.add(columnOffsets[column]);
@@ -250,6 +252,14 @@ class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
                   slivers: [
                     PinnedHeaderSliver(
                       child: SizedBox(height: context.contentTopPadding),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(margin, 0, margin, 12),
+                        child: const Row(
+                          children: [FreeVpnRefreshNodesButton()],
+                        ),
+                      ),
                     ),
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: margin),

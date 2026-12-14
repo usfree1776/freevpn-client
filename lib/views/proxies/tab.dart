@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/refresh_nodes_button.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -198,7 +199,21 @@ class ProxiesTabViewState extends ConsumerState<ProxiesTabView>
                       top: context.contentTopPadding - context.appBarInset,
                       bottom: 16,
                     ),
-                    child: GroupTabs(controller: controller, groups: groups),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(
+                          child: GroupTabs(
+                            controller: controller,
+                            groups: groups,
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.only(right: 16),
+                          child: FreeVpnRefreshNodesButton(),
+                        ),
+                      ],
+                    ),
                   ),
                   Expanded(
                     child: WidthBuilder(

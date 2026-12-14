@@ -255,6 +255,43 @@ class FreeVpnConfigResult {
   final bool notModified;
 }
 
+/// Node total for display; free users get a count but no node list.
+int freeVpnNodeCount(FreeVpnClientConfig config) =>
+    config.nodeCount > 0 ? config.nodeCount : config.nodes.length;
+
+/// Whether a force-fetched config is the one already applied, so a
+/// manual refresh can report 已是最新 instead of reloading the core.
+/// The cached offline meta has no YAML and no node list; those fields
+/// only vote when both sides carry them.
+bool freeVpnConfigUnchanged(
+  FreeVpnClientConfig? previous,
+  FreeVpnClientConfig next,
+) {
+  if (previous == null ||
+      previous.configVersion != next.configVersion ||
+      freeVpnNodeCount(previous) != freeVpnNodeCount(next)) {
+    return false;
+  }
+  if (previous.clashConfigYaml.isNotEmpty &&
+      next.clashConfigYaml.isNotEmpty &&
+      previous.clashConfigYaml != next.clashConfigYaml) {
+    return false;
+  }
+  if (previous.nodes.isNotEmpty && next.nodes.isNotEmpty) {
+    final before = previous.nodes.map((node) => node.name).toList();
+    final after = next.nodes.map((node) => node.name).toList();
+    if (before.length != after.length) {
+      return false;
+    }
+    for (var i = 0; i < before.length; i++) {
+      if (before[i] != after[i]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 class FreeVpnApiException implements Exception {
   const FreeVpnApiException(this.message, {this.statusCode});
 

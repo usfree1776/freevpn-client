@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
 import 'freevpn_controller.dart';
+import 'refresh_nodes_button.dart';
 import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
 
@@ -232,6 +233,11 @@ class _StatusCard extends StatelessWidget {
                   .of(context)
                   .copyWith(color: colorScheme.onSurfaceVariant),
             ),
+          const SizedBox(height: 12),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: FreeVpnRefreshNodesButton(),
+          ),
         ],
       ),
     );
