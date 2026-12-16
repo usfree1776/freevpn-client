@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/freevpn/freevpn_theme.dart';
 import 'package:fl_clash/manager/app_manager.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -66,74 +67,147 @@ class _HomeShell extends ConsumerWidget {
     final state = ref.watch(navigationStateProvider);
     final isMobile = state.viewMode == ViewMode.mobile;
     final navigationItems = state.navigationItems;
-    final floating = ref.watch(
-      appSettingProvider.select((state) => state.floatingNavigationBar),
-    );
     return Surface(
       color: SurfaceLevel.page.colorOf(context.colorScheme),
       child: Column(
         children: [
           Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: FocusTraversalGroup(
-                    policy: PageTraversalPolicy(),
-                    child: BottomInsetScope(
-                      inset: isMobile && floating
-                          ? NavigationDock.insetOf(context)
-                          : 0,
-                      child: _BodyPadding(isMobile: isMobile, child: child),
-                    ),
-                  ),
-                ),
-                PositionedDirectional(
-                  start: 0,
-                  end: 0,
-                  bottom: 0,
-                  child: AnimatedVisibility.bottomNavigation(
-                    visible: isMobile && floating,
-                    child: BarItemPresence.held(
-                      child: _NavigationPadding(
-                        child: NavigationDock(
-                          destinations: [
-                            for (final item in navigationItems)
-                              NavigationDockDestination(
-                                glyph: item.glyph,
-                                label: item.label.label,
-                              ),
-                          ],
-                          selectedIndex: state.currentIndex,
-                          onSelected: (index) {
-                            _handleToPage(navigationItems[index].label, ref);
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            child: FocusTraversalGroup(
+              policy: PageTraversalPolicy(),
+              child: BottomInsetScope(
+                inset: 0,
+                child: _BodyPadding(isMobile: isMobile, child: child),
+              ),
             ),
           ),
           AnimatedVisibility.bottomNavigation(
-            visible: isMobile && !floating,
+            visible: isMobile,
             child: _NavigationPadding(
-              child: NavigationBar(
-                destinations: [
-                  for (final (index, item) in navigationItems.indexed)
-                    NavigationDestination(
-                      icon: AnimatedGlyph(
-                        glyph: item.glyph,
-                        filled: index == state.currentIndex,
-                      ),
-                      label: item.label.label,
-                    ),
-                ],
+              child: _FreeVpnBottomNav(
+                items: navigationItems,
                 selectedIndex: state.currentIndex,
-                onDestinationSelected: (index) {
+                onSelected: (index) {
                   _handleToPage(navigationItems[index].label, ref);
                 },
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FreeVpnBottomNav extends StatelessWidget {
+  const _FreeVpnBottomNav({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<NavigationItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const ShapeDecoration(
+        color: Color(0xFFFCFBF5),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppCorner.xxl),
+          ),
+        ),
+        shadows: [
+          BoxShadow(
+            color: Color(0x1A3A4A2E),
+            blurRadius: 18,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            spacing: 6,
+            children: [
+              for (final (index, item) in items.indexed)
+                Expanded(
+                  child: _FreeVpnNavItem(
+                    item: item,
+                    selected: index == selectedIndex,
+                    onTap: () => onSelected(index),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FreeVpnNavItem extends StatelessWidget {
+  const _FreeVpnNavItem({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final NavigationItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected
+        ? const Color(0xFFFFFFFF)
+        : FreeVpnPalette.inkMuted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: item.label.label,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedOpacity(
+              opacity: selected ? 1 : 0,
+              duration: context.motionDuration(
+                const Duration(milliseconds: 220),
+              ),
+              child: const DecoratedBox(
+                decoration: ShapeDecoration(
+                  gradient: FreeVpnPalette.accentGradient,
+                  shape: AppShape.full,
+                ),
+              ),
+            ),
+          ),
+          PressSurface(
+            fill: const Color(0x00000000),
+            shape: AppShape.full,
+            inkColor: foreground,
+            foreground: foreground,
+            selected: selected,
+            onPressed: onTap,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 3,
+              children: [
+                GlyphIcon(item.glyph, size: 24, color: foreground),
+                Text(
+                  item.label.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context, emphasized: true)
+                      .copyWith(color: foreground),
+                ),
+              ],
             ),
           ),
         ],

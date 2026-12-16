@@ -41,7 +41,7 @@ String displayProxyType(String type) {
     'URLTest' => '智能选择',
     'Fallback' => '自动切换',
     'LoadBalance' => '负载均衡',
-    _ => type,
+    _ => '加密线路',
   };
 }
 

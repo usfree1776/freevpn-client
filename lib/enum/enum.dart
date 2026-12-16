@@ -558,6 +558,8 @@ enum PageLabel {
   requests,
   resources,
   dns,
+  premium,
+  settings,
 }
 
 enum RuleAction {

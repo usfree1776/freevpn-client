@@ -21,7 +21,7 @@ void main() {
     expect(displayGroupName('PROXY'), '线路选择');
     expect(displayProxyType('Selector'), '手动选择');
     expect(displayProxyType('URLTest'), '智能选择');
-    expect(displayProxyType('Vless'), 'Vless');
+    expect(displayProxyType('Vless'), '加密线路');
   });
 
   group('parseProxyTargets', () {

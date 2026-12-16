@@ -188,7 +188,6 @@ class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
 
   @override
   Widget build(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
     return Consumer(
       builder: (_, ref, _) {
         final groups = ref.watch(
@@ -210,9 +209,9 @@ class _ProxiesListViewState extends ConsumerState<ProxiesListView> {
         return NullStatusSwitcher(
           isEmpty: groups.isEmpty,
           isSearching: isSearching,
-          nullStatus: NullStatus(
+          nullStatus: const NullStatus(
             illustration: NullStatusIllustration.proxies,
-            label: appLocalizations.nullTip(appLocalizations.proxies),
+            label: '暂无线路，请点刷新节点',
           ),
           child: WidthBuilder(
             builder: (_, maxWidth) {

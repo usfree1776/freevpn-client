@@ -1,7 +1,9 @@
 import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/freevpn/account_page.dart';
+import 'package:fl_clash/freevpn/freevpn_theme.dart';
 import 'package:fl_clash/freevpn/home_page.dart';
+import 'package:fl_clash/freevpn/premium_page.dart';
+import 'package:fl_clash/freevpn/settings_page.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/views/views.dart';
@@ -17,7 +19,7 @@ class Navigation implements NavigationPort {
   }) {
     return [
       NavigationItem(
-        glyph: AppGlyphs.dashboard,
+        glyph: freeVpnPowerGlyph,
         label: PageLabel.dashboard,
         builder: (_) => const FreeVpnHomePage(),
       ),
@@ -27,9 +29,14 @@ class Navigation implements NavigationPort {
         builder: (_) => const ProxiesView(),
       ),
       NavigationItem(
-        glyph: AppGlyphs.tools,
-        label: PageLabel.tools,
-        builder: (_) => const FreeVpnAccountPage(),
+        glyph: freeVpnCrownGlyph,
+        label: PageLabel.premium,
+        builder: (_) => const FreeVpnPremiumPage(),
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.settings,
+        label: PageLabel.settings,
+        builder: (_) => const FreeVpnSettingsPage(),
       ),
     ];
   }

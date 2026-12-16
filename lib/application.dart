@@ -20,7 +20,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_api/rust_api.dart' show NetworkState;
 
-
 Widget buildManagerStack({
   required bool isDesktop,
   required Future<void> Function(NetworkState state) onConnectivityChanged,
@@ -119,9 +118,6 @@ class ApplicationState extends ConsumerState<Application> {
   Widget build(context) {
     return Consumer(
       builder: (_, ref, child) {
-        final locale = ref.watch(
-          appSettingProvider.select((state) => state.locale),
-        );
         final themeProps = ref.watch(themeSettingProvider);
         final textScale = themeProps.textScale;
         final prismApp = PrismApp(
@@ -142,9 +138,9 @@ class ApplicationState extends ConsumerState<Application> {
             );
           },
           title: freeVpnAppName,
-          locale: getLocaleForString(locale),
+          locale: const Locale('zh'),
           supportedLocales: AppLocalizations.supportedLocales,
-          themeMode: themeProps.themeMode,
+          themeMode: ThemeMode.light,
           theme: watchAppTheme(ref, Brightness.light),
           darkTheme: watchAppTheme(ref, Brightness.dark),
           textScale: textScale.enable ? textScale.scale : null,

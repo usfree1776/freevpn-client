@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:fl_clash/pages/home.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backend_client.dart';
 import 'freevpn_controller.dart';
+import 'freevpn_theme.dart';
 
 class FreeVpnGate extends ConsumerWidget {
   const FreeVpnGate({super.key});
@@ -102,26 +104,97 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
       title: freeVpnAppName,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            context.contentTopPadding,
+            20,
+            32 + context.bottomInset,
+          ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+            constraints: const BoxConstraints(maxWidth: 440),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                const Text(freeVpnAppName, textAlign: TextAlign.center),
-                const Text('永久免费 · 免注册 · 点一下就能用', textAlign: TextAlign.center),
-                if (state.status == FreeVpnAuthStatus.disabled)
-                  const Text('账号已被禁用，请联系管理员', textAlign: TextAlign.center),
-                if (error != null && error.isNotEmpty)
-                  Text(error, textAlign: TextAlign.center),
-                FilledButton(
-                  onPressed: state.busy ? null : () => unawaited(_guest()),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(state.busy ? '处理中…' : '懒人一键开始'),
+                Center(
+                  child: SizedBox.square(
+                    dimension: 168,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: FreeVpnPalette.accent.withValues(
+                              alpha: 0.12,
+                            ),
+                            shape: const CircleBorder(),
+                          ),
+                          child: const SizedBox.square(dimension: 168),
+                        ),
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: FreeVpnPalette.accent.withValues(
+                              alpha: 0.16,
+                            ),
+                            shape: const CircleBorder(),
+                          ),
+                          child: const SizedBox.square(dimension: 132),
+                        ),
+                        const DecoratedBox(
+                          decoration: ShapeDecoration(
+                            gradient: FreeVpnPalette.accentGradient,
+                            shape: CircleBorder(),
+                          ),
+                          child: SizedBox.square(
+                            dimension: 100,
+                            child: Center(
+                              child: GlyphIcon(
+                                freeVpnPowerGlyph,
+                                size: 46,
+                                color: Color(0xFFFFFFFF),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ),
+                Text(
+                  freeVpnAppName,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyle.largeTitle
+                      .of(context, emphasized: true)
+                      .copyWith(color: FreeVpnPalette.ink),
+                ),
+                Text(
+                  '永久免费 · 免注册 · 点一下就能用',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(color: FreeVpnPalette.inkMuted),
+                ),
+                if (state.status == FreeVpnAuthStatus.disabled)
+                  Text(
+                    '账号已被禁用，请联系管理员',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyle.subheadline
+                        .of(context, emphasized: true)
+                        .copyWith(color: context.colorScheme.error),
+                  ),
+                if (error != null && error.isNotEmpty)
+                  Text(
+                    error,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: context.colorScheme.error),
+                  ),
+                FreeVpnGradientButton(
+                  label: state.busy ? '处理中…' : '懒人一键开始',
+                  height: 58,
+                  onPressed: state.busy ? null : () => unawaited(_guest()),
                 ),
                 TextButton(
                   onPressed: state.busy
@@ -132,39 +205,52 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
                         }),
                   child: Text(_showManual ? '收起' : '手动注册/登录'),
                 ),
-                if (_showManual) ...[
-                  Text(
-                    _register ? '注册账号' : '登录账号',
-                    textAlign: TextAlign.center,
-                  ),
-                  TextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    autocorrect: false,
-                    decoration: const InputDecoration(hintText: '邮箱'),
-                  ),
-                  TextField(
-                    controller: _passwordController,
-                    obscureText: true,
-                    decoration: const InputDecoration(hintText: '密码'),
-                    onSubmitted: (_) => unawaited(_submit()),
-                  ),
-                  FilledButton(
-                    onPressed: state.busy ? null : () => unawaited(_submit()),
-                    child: Text(
-                      state.busy ? '处理中…' : (_register ? '注册并登录' : '登录'),
+                if (_showManual)
+                  FreeVpnCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 14,
+                      children: [
+                        Text(
+                          _register ? '注册账号' : '登录账号',
+                          textAlign: TextAlign.center,
+                          style: AppTextStyle.headline
+                              .of(context, emphasized: true)
+                              .copyWith(color: FreeVpnPalette.ink),
+                        ),
+                        TextField(
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          decoration: const InputDecoration(hintText: '邮箱'),
+                        ),
+                        TextField(
+                          controller: _passwordController,
+                          obscureText: true,
+                          decoration: const InputDecoration(hintText: '密码'),
+                          onSubmitted: (_) => unawaited(_submit()),
+                        ),
+                        FreeVpnGradientButton(
+                          label: state.busy
+                              ? '处理中…'
+                              : (_register ? '注册并登录' : '登录'),
+                          onPressed: state.busy
+                              ? null
+                              : () => unawaited(_submit()),
+                        ),
+                        TextButton(
+                          onPressed: state.busy
+                              ? null
+                              : () => setState(() {
+                                  _register = !_register;
+                                  _error = null;
+                                }),
+                          child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: state.busy
-                        ? null
-                        : () => setState(() {
-                            _register = !_register;
-                            _error = null;
-                          }),
-                    child: Text(_register ? '已有账号，去登录' : '没有账号，去注册'),
-                  ),
-                ],
               ],
             ),
           ),

@@ -101,23 +101,14 @@ WindowBlurRequest windowBlurRequest(Ref ref) {
     themeSettingProvider.select((state) => state.sidebarBlur),
   );
   final brightness = ref.watch(currentBrightnessProvider);
-  final colorScheme = ref.watch(genColorSchemeProvider(brightness));
   return (
     enabled: enabled,
     brightness: brightness,
-    tint: colorScheme.surfaceContainer,
+    tint: freeVpnColorScheme().surfaceContainer,
   );
 }
 
 @riverpod
 Brightness currentBrightness(Ref ref) {
-  final themeMode = ref.watch(
-    themeSettingProvider.select((state) => state.themeMode),
-  );
-  final systemBrightness = ref.watch(systemBrightnessProvider);
-  return switch (themeMode) {
-    ThemeMode.system => systemBrightness,
-    ThemeMode.light => Brightness.light,
-    ThemeMode.dark => Brightness.dark,
-  };
+  return Brightness.light;
 }
