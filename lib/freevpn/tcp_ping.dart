@@ -160,13 +160,27 @@ final tcpPingProvider = NotifierProvider<TcpPingNotifier, TcpPingState>(
 );
 
 class TcpPingNotifier extends Notifier<TcpPingState> {
-  int _runId = 0;
+  /// Latest run token per node name. A single-node retest must not
+  /// cancel an in-flight ping-all (that left stale values on screen),
+  /// and a slow older run must not overwrite a newer result.
+  final Map<String, int> _runs = {};
+  int _epoch = 0;
 
   @override
   TcpPingState build() => const TcpPingState();
 
+  int _claim(String name) {
+    final token = (_runs[name] ?? 0) + 1;
+    _runs[name] = token;
+    return token;
+  }
+
+  bool _isCurrent(String name, int token, int epoch) =>
+      epoch == _epoch && _runs[name] == token;
+
   void clear() {
-    _runId++;
+    _epoch++;
+    _runs.clear();
     state = const TcpPingState();
   }
 
@@ -174,14 +188,19 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
     TcpPingTarget target, {
     Duration timeout = const Duration(milliseconds: 2500),
   }) async {
-    final run = ++_runId;
-    state = state.copyWith(testing: {target.name}, isTesting: true);
+    final epoch = _epoch;
+    final token = _claim(target.name);
+    state = state.copyWith(
+      testing: {...state.testing, target.name},
+      isTesting: true,
+    );
     final ms = await tcpPingMs(target, timeout: timeout);
-    if (run == _runId) {
+    if (_isCurrent(target.name, token, epoch)) {
+      final testing = {...state.testing}..remove(target.name);
       state = state.copyWith(
         results: {...state.results, target.name: ms},
-        testing: const {},
-        isTesting: false,
+        testing: testing,
+        isTesting: testing.isNotEmpty,
       );
     }
     return ms;
@@ -189,21 +208,24 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
 
   /// Pings every target with bounded concurrency, publishing each result as
   /// it lands. Targets not started before [deadline] are left out of the
-  /// returned map; a newer run supersedes this one's state updates.
+  /// returned map; a newer run for the same node supersedes this one.
   Future<Map<String, int?>> pingAll(
     List<TcpPingTarget> targets, {
     Duration timeout = const Duration(milliseconds: 2500),
     Duration? deadline,
     int concurrency = 8,
   }) async {
-    final run = ++_runId;
+    final epoch = _epoch;
+    final tokens = {
+      for (final target in targets) target.name: _claim(target.name),
+    };
     final results = <String, int?>{};
     if (targets.isEmpty) {
       state = state.copyWith(testing: const {}, isTesting: false);
       return results;
     }
     state = state.copyWith(
-      testing: {for (final target in targets) target.name},
+      testing: {...state.testing, for (final target in targets) target.name},
       isTesting: true,
     );
     final startedAt = DateTime.now();
@@ -217,7 +239,7 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
         final target = targets[nextIndex++];
         final ms = await tcpPingMs(target, timeout: timeout);
         results[target.name] = ms;
-        if (run == _runId) {
+        if (_isCurrent(target.name, tokens[target.name]!, epoch)) {
           state = state.copyWith(
             results: {...state.results, target.name: ms},
             testing: {...state.testing}..remove(target.name),
@@ -228,8 +250,14 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
 
     final workers = min(concurrency, targets.length);
     await Future.wait([for (var i = 0; i < workers; i++) worker()]);
-    if (run == _runId) {
-      state = state.copyWith(testing: const {}, isTesting: false);
+    if (epoch == _epoch) {
+      final testing = {
+        for (final name in state.testing)
+          if (!tokens.containsKey(name) ||
+              !_isCurrent(name, tokens[name]!, epoch))
+            name,
+      };
+      state = state.copyWith(testing: testing, isTesting: testing.isNotEmpty);
     }
     return results;
   }

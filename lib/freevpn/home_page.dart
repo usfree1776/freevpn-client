@@ -25,6 +25,8 @@ class FreeVpnHomePage extends ConsumerStatefulWidget {
 
 class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
   final List<double> _downloadSamples = [];
+  double _displayDown = 0;
+  double _displayUp = 0;
   bool _disconnecting = false;
 
   @override
@@ -38,13 +40,36 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
       if (latest == null || !mounted) {
         return;
       }
-      setState(() => _appendSample(latest.down.toDouble()));
+      setState(() {
+        _displayDown = freeVpnSmoothSpeed(_displayDown, latest.down.toDouble());
+        _displayUp = freeVpnSmoothSpeed(_displayUp, latest.up.toDouble());
+        _appendSample(_displayDown);
+      });
     });
     ref.listenManual(isStartProvider, (previous, next) {
-      if (!next && mounted) {
-        setState(_downloadSamples.clear);
+      if (!mounted) {
+        return;
+      }
+      if (!next) {
+        setState(() {
+          _downloadSamples.clear();
+          _displayDown = 0;
+          _displayUp = 0;
+        });
+      } else {
+        _pingCurrentNode();
       }
     });
+    ref.listenManual(
+      freeVpnControllerProvider.select(
+        (state) => state.autoNode ?? state.manualNode,
+      ),
+      (previous, next) {
+        if (next != null && next != previous && ref.read(isStartProvider)) {
+          _pingCurrentNode();
+        }
+      },
+    );
     ref.listenManual(freeVpnControllerProvider.select((state) => state.busy), (
       previous,
       next,
@@ -60,6 +85,18 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
     if (_downloadSamples.length > 60) {
       _downloadSamples.removeRange(0, _downloadSamples.length - 60);
     }
+  }
+
+  /// The delay shown is the latest TCP ping of the node in use:
+  /// re-measure on connect and whenever the node changes, instead of
+  /// leaving the connect-time value on screen for the whole session.
+  void _pingCurrentNode() {
+    final state = ref.read(freeVpnControllerProvider);
+    final node = state.autoNode ?? state.manualNode;
+    if (node == null || node.isEmpty) {
+      return;
+    }
+    unawaited(ref.read(freeVpnControllerProvider.notifier).pingNode(node));
   }
 
   void _toggle(bool running) {
@@ -78,7 +115,6 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
     final running = ref.watch(isStartProvider);
     final total = ref.watch(totalTrafficProvider);
     final runTime = ref.watch(runTimeProvider);
-    final traffics = ref.watch(trafficsProvider);
     final mode = ref.watch(
       patchClashConfigProvider.select((config) => config.mode),
     );
@@ -108,7 +144,8 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
     final controller = ref.read(freeVpnControllerProvider.notifier);
     final cumulativeUp = state.traffic.totalUp + state.unreportedUp;
     final cumulativeDown = state.traffic.totalDown + state.unreportedDown;
-    final latest = running ? traffics.list.lastOrNull : null;
+    final downSpeed = running ? _displayDown : 0.0;
+    final upSpeed = running ? _displayUp : 0.0;
     final showAd = !state.isPremium && state.ads.isNotEmpty;
     return Scaffold(
       title: '连接',
@@ -146,6 +183,10 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
                 .read(currentPageLabelProvider.notifier)
                 .toPage(PageLabel.proxies),
           ),
+          _RoutingCard(
+            global: mode == Mode.global,
+            onChanged: (global) => unawaited(controller.setGlobalMode(global)),
+          ),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,27 +196,25 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
                   child: _StatCard(
                     glyph: AppGlyphs.arrowDown,
                     label: '下载速度',
-                    value: freeVpnFormatSpeed(latest?.down ?? 0),
+                    value: freeVpnFormatSpeed(downSpeed),
                   ),
                 ),
                 Expanded(
                   child: _StatCard(
                     glyph: AppGlyphs.arrowUp,
                     label: '上传速度',
-                    value: freeVpnFormatSpeed(latest?.up ?? 0),
+                    value: freeVpnFormatSpeed(upSpeed),
                   ),
                 ),
                 Expanded(child: _LatencyCard(delayName: currentNode)),
               ],
             ),
           ),
-          _SparklineCard(
-            samples: running ? _downloadSamples : const [],
-            currentSpeed: latest?.down ?? 0,
-          ),
-          _RoutingCard(
-            global: mode == Mode.global,
-            onChanged: (global) => unawaited(controller.setGlobalMode(global)),
+          Expanded(
+            child: _SparklineCard(
+              samples: running ? _downloadSamples : const [],
+              currentSpeed: downSpeed,
+            ),
           ),
           _TrafficCard(
             sessionUp: total.up.toInt(),
@@ -335,14 +374,14 @@ class _PowerDock extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox.square(
-          dimension: 188,
+          dimension: 136,
           child: Stack(
             alignment: Alignment.center,
             children: [
               for (final (diameter, alpha) in [
-                (188.0, 0.07),
-                (158.0, 0.11),
-                (132.0, 0.16),
+                (136.0, 0.07),
+                (116.0, 0.11),
+                (98.0, 0.16),
               ])
                 DecoratedBox(
                   decoration: ShapeDecoration(
@@ -354,7 +393,7 @@ class _PowerDock extends StatelessWidget {
                   child: SizedBox.square(dimension: diameter),
                 ),
               SizedBox.square(
-                dimension: 112,
+                dimension: 88,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -386,13 +425,13 @@ class _PowerDock extends StatelessWidget {
                       child: Center(
                         child: busy
                             ? const ActivityIndicator(
-                                size: 44,
+                                size: 36,
                                 color: Color(0xFFFFFFFF),
                                 semanticLabel: '处理中',
                               )
                             : const GlyphIcon(
                                 freeVpnPowerGlyph,
-                                size: 50,
+                                size: 40,
                                 color: Color(0xFFFFFFFF),
                               ),
                       ),
@@ -543,14 +582,13 @@ class _DelayText extends ConsumerWidget {
       color = FreeVpnPalette.inkMuted;
     } else if (ping.ms != null) {
       text = '${ping.ms} ms';
-      color =
-          context.colorScheme.delayColor(ping.ms) ?? FreeVpnPalette.accentDeep;
+      color = freeVpnDelayColor(ping.ms);
     } else if (ping.tested) {
       text = '超时';
-      color = context.colorScheme.error;
+      color = freeVpnDelayColor(null, tested: true);
     } else {
       text = '— ms';
-      color = FreeVpnPalette.inkMuted;
+      color = freeVpnDelayColor(null);
     }
     return Text(
       text,
@@ -566,11 +604,13 @@ class _StatCard extends StatelessWidget {
     required this.glyph,
     required this.label,
     required this.value,
+    this.valueColor,
   });
 
   final Glyph glyph;
   final String label;
   final String value;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -605,8 +645,8 @@ class _StatCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: FreeVpnPalette.inkMuted),
+                      .of(context, emphasized: true)
+                      .copyWith(color: FreeVpnPalette.ink),
                 ),
               ),
             ],
@@ -617,7 +657,7 @@ class _StatCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: AppTextStyle.callout
                 .of(context, emphasized: true)
-                .copyWith(color: FreeVpnPalette.ink),
+                .copyWith(color: valueColor ?? FreeVpnPalette.ink),
           ),
         ],
       ),
@@ -651,7 +691,12 @@ class _LatencyCard extends ConsumerWidget {
       (tested: true, ms: _, testing: _) => '超时',
       _ => '— ms',
     };
-    return _StatCard(glyph: AppGlyphs.bolt, label: '延迟', value: value);
+    return _StatCard(
+      glyph: AppGlyphs.bolt,
+      label: '延迟',
+      value: value,
+      valueColor: freeVpnDelayColor(ping?.ms, tested: ping?.tested ?? false),
+    );
   }
 }
 
@@ -681,11 +726,13 @@ class _SparklineCard extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(
-            height: 72,
-            child: CustomPaint(
-              painter: _SparklinePainter(samples),
-              size: Size.infinite,
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: CustomPaint(
+                painter: _SparklinePainter(samples),
+                size: Size.infinite,
+              ),
             ),
           ),
         ],
@@ -846,19 +893,10 @@ class _TrafficCard extends StatelessWidget {
             ],
           ),
           FreeVpnInfoRow(
-            label: '本次流量',
-            value: freeVpnFormatBytes(sessionUp + sessionDown),
-          ),
-          FreeVpnInfoRow(
             label: '本次上传 / 下载',
             value:
                 '${freeVpnFormatBytes(sessionUp)} / '
                 '${freeVpnFormatBytes(sessionDown)}',
-          ),
-          const Divider(height: 1),
-          FreeVpnInfoRow(
-            label: '累计流量',
-            value: freeVpnFormatBytes(cumulativeUp + cumulativeDown),
           ),
           FreeVpnInfoRow(
             label: '累计上传 / 下载',

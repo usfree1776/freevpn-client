@@ -232,6 +232,10 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   }
   rawConfig['external-ui-url'] = '';
   rawConfig.addAll(realPatchConfig.generalOverrideJson);
+  // FreeVPN leak policy: nodes have no IPv6 egress, so the core never
+  // resolves or dials IPv6 whatever the profile or overrides say; the
+  // TUN still captures ::/0 (Android) / strict-route blocks it (desktop).
+  rawConfig['ipv6'] = false;
   rawConfig['log-level'] = realPatchConfig.logLevel.name;
   rawConfig['keep-alive-interval'] = realPatchConfig.keepAliveInterval;
   rawConfig['keep-alive-idle'] = realPatchConfig.keepAliveIdle;
@@ -252,6 +256,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     'dns-hijack': defaultDnsHijack,
     ...overrides.tun.overrideJson(overrides.tunOverrideKeys),
     ...realPatchConfig.tun.coreJson,
+    // FreeVPN: strict-route blocks traffic that would bypass the TUN,
+    // including this machine's IPv6 while core IPv6 is off.
+    'strict-route': true,
     'auto-detect-interface': true,
   };
   if (data.bypassPrivateRoute) {
@@ -357,6 +364,10 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     overrides.dns.overrideJson(overrides.dnsOverrideKeys),
   );
   mitm.network.applyToDns(rawDns);
+  // FreeVPN leak policy: no AAAA answers to chase outside the TUN, and
+  // upstream DNS connections always follow the routing rules/mode.
+  rawDns['ipv6'] = false;
+  rawDns['respect-rules'] = true;
   rawConfig['dns'] = rawDns;
   final ntpOverride = overrides.ntp.overrideJson(overrides.ntpOverrideKeys);
   if (ntpOverride.isNotEmpty) {

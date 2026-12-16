@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/freevpn/freevpn_controller.dart';
+import 'package:fl_clash/freevpn/freevpn_theme.dart';
 import 'package:fl_clash/freevpn/tcp_ping.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -149,7 +150,7 @@ class ProxyCard extends ConsumerWidget {
         .of(context)
         .copyWith(
           overflow: TextOverflow.ellipsis,
-          color: context.colorScheme.onSurface.opacity80,
+          color: FreeVpnPalette.inkMuted,
         );
     final details = isLoose
         ? Column(
@@ -214,6 +215,15 @@ class ProxyCard extends ConsumerWidget {
             key: key,
             onPressed: () => _handleSelect(ref),
             isSelected: inUse,
+            fill: inUse ? FreeVpnPalette.cardDeep : null,
+            shape: inUse
+                ? AppShape.xl.copyWith(
+                    side: const BorderSide(
+                      color: FreeVpnPalette.accentDeep,
+                      width: 2,
+                    ),
+                  )
+                : null,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -224,10 +234,29 @@ class ProxyCard extends ConsumerWidget {
                   spacing: 4,
                   children: [
                     Expanded(child: proxyNameText),
-                    if (pinned)
-                      SelectionBadge(glyph: Glyphs.pin, tonal: !inUse)
-                    else if (inUse)
-                      const SelectionBadge(),
+                    if (inUse)
+                      DecoratedBox(
+                        decoration: const ShapeDecoration(
+                          color: FreeVpnPalette.accentDeep,
+                          shape: AppShape.full,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            '使用中',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: const Color(0xFFFFFFFF)),
+                          ),
+                        ),
+                      )
+                    else if (pinned)
+                      const SelectionBadge(glyph: Glyphs.pin, tonal: true),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -463,14 +492,18 @@ class _TcpPingText extends ConsumerWidget {
                             .of(context, emphasized: true)
                             .copyWith(
                               overflow: TextOverflow.ellipsis,
-                              color: context.colorScheme.delayColor(
-                                ping.ms ?? -1,
+                              color: freeVpnDelayColor(
+                                ping.ms,
+                                tested: ping.tested,
                               ),
                             ),
                       )
-                    : HoverTooltip(
-                        message: '测速',
-                        child: GlyphIcon(AppGlyphs.bolt, size: slot),
+                    : Text(
+                        '未测速',
+                        maxLines: 1,
+                        style: AppTextStyle.caption2
+                            .of(context, emphasized: true)
+                            .copyWith(color: freeVpnDelayColor(null)),
                       ),
               ),
       ),

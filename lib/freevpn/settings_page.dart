@@ -108,6 +108,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 12,
                       children: [
                         Expanded(
@@ -117,6 +118,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                             children: [
                               Text(
                                 '开机自动连接',
+                                softWrap: true,
                                 style: AppTextStyle.subheadline
                                     .of(context, emphasized: true)
                                     .copyWith(color: FreeVpnPalette.ink),
@@ -124,18 +126,25 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                               Text(
                                 '手机开机后自动连接（使用上次的路由模式和节点）。'
                                 '需先手动连接成功一次，并允许自启动和后台运行。',
+                                softWrap: true,
                                 style: AppTextStyle.footnote
                                     .of(context)
-                                    .copyWith(color: FreeVpnPalette.inkMuted),
+                                    .copyWith(
+                                      color: FreeVpnPalette.inkMuted,
+                                      height: 1.4,
+                                    ),
                               ),
                             ],
                           ),
                         ),
-                        Switch(
-                          value: state.bootAutoConnect,
-                          semanticLabel: '开机自动连接',
-                          onChanged: (value) =>
-                              unawaited(_setBootAutoConnect(value)),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Switch(
+                            value: state.bootAutoConnect,
+                            semanticLabel: '开机自动连接',
+                            onChanged: (value) =>
+                                unawaited(_setBootAutoConnect(value)),
+                          ),
                         ),
                       ],
                     ),
@@ -169,6 +178,14 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                   ),
                 ],
               ],
+            ),
+          ),
+          const FreeVpnCard(
+            padding: EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [FreeVpnSectionTitle('隐私保护'), _WebRtcNote()],
             ),
           ),
           FreeVpnCard(
@@ -239,6 +256,59 @@ class _SettingsRow extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _WebRtcNote extends StatelessWidget {
+  const _WebRtcNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        const DecoratedBox(
+          decoration: ShapeDecoration(
+            color: FreeVpnPalette.cardDeep,
+            shape: CircleBorder(),
+          ),
+          child: SizedBox.square(
+            dimension: 30,
+            child: Center(
+              child: GlyphIcon(
+                AppGlyphs.checkCircle,
+                size: 18,
+                color: FreeVpnPalette.accentDeep,
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 3,
+            children: [
+              Text(
+                '已防 WebRTC 泄漏',
+                softWrap: true,
+                style: AppTextStyle.subheadline
+                    .of(context, emphasized: true)
+                    .copyWith(color: FreeVpnPalette.ink),
+              ),
+              Text(
+                '连接后网页无法通过 WebRTC 探测到你的真实 IP，'
+                '浏览器里也不会暴露本地网络地址。',
+                softWrap: true,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: FreeVpnPalette.inkMuted, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

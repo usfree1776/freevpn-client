@@ -66,6 +66,12 @@ void main() {
     for (final label in ['连接', '线路', '套餐', '设置']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
+    // Home must show routing toggle, sparkline and traffic without
+    // scrolling on a tall phone.
+    for (final label in ['智能路由', '代理全局', '下载速度曲线', '流量', '开始连接']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('86 ms'), findsWidgets);
     await tester.tap(find.text('套餐').last);
     await tester.pumpAndSettle();
     expect(container.read(currentPageLabelProvider), PageLabel.premium);

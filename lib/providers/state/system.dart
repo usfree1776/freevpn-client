@@ -46,9 +46,8 @@ setupPatch(Ref ref) {
     patchConfig: ref.watch(
       patchClashConfigProvider.select((state) => state.setupOnly),
     ),
-    appendSystemDns: ref.watch(
-      networkSettingProvider.select((state) => state.appendSystemDns),
-    ),
+    // FreeVPN: never append the system resolver, it would leak queries.
+    appendSystemDns: false,
     // Android's VPN service takes it on its next start instead.
     bypassPrivateRoute:
         system.isDesktop &&
@@ -271,10 +270,13 @@ Future<VpnOptions> vpnOptions(Ref ref) async {
     systemProxy:
         vpnSetting.systemProxy && !networkSetting.authenticated && !safeMode,
     port: clashConfig.mixedPort,
-    ipv6: vpnSetting.ipv6,
-    dnsHijacking: vpnSetting.dnsHijacking,
+    // FreeVPN leak policy, not user settings: capture ::/0 into the TUN
+    // (the core drops public IPv6), hijack every :53, and never let apps
+    // bind around the VPN. Stored toggles must not reopen these holes.
+    ipv6: true,
+    dnsHijacking: true,
     accessControlProps: vpnSetting.accessControlProps,
-    allowBypass: vpnSetting.allowBypass,
+    allowBypass: false,
     bypassDomain:
         (await modules).bypassDomain?.applyTo(networkSetting.bypassDomain) ??
         networkSetting.bypassDomain,

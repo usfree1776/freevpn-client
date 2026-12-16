@@ -130,9 +130,9 @@ class _FreeVpnBottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           child: Row(
-            spacing: 6,
+            spacing: 4,
             children: [
               for (final (index, item) in items.indexed)
                 Expanded(
@@ -172,20 +172,15 @@ class _FreeVpnNavItem extends StatelessWidget {
       label: item.label.label,
       child: Stack(
         children: [
-          Positioned.fill(
-            child: AnimatedOpacity(
-              opacity: selected ? 1 : 0,
-              duration: context.motionDuration(
-                const Duration(milliseconds: 220),
-              ),
-              child: const DecoratedBox(
+          if (selected)
+            const Positioned.fill(
+              child: DecoratedBox(
                 decoration: ShapeDecoration(
                   gradient: FreeVpnPalette.accentGradient,
                   shape: AppShape.full,
                 ),
               ),
             ),
-          ),
           PressSurface(
             fill: const Color(0x00000000),
             shape: AppShape.full,
@@ -193,19 +188,22 @@ class _FreeVpnNavItem extends StatelessWidget {
             foreground: foreground,
             selected: selected,
             onPressed: onTap,
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              spacing: 3,
+              spacing: 2,
               children: [
-                GlyphIcon(item.glyph, size: 24, color: foreground),
-                Text(
-                  item.label.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.caption1
-                      .of(context, emphasized: true)
-                      .copyWith(color: foreground),
+                GlyphIcon(item.glyph, size: 22, color: foreground),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    item.label.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTextStyle.caption1
+                        .of(context, emphasized: true)
+                        .copyWith(color: foreground, height: 1.15),
+                  ),
                 ),
               ],
             ),
@@ -320,7 +318,6 @@ class _HomePageView extends ConsumerStatefulWidget {
 
 class _HomePageViewState extends ConsumerState<_HomePageView> {
   late PageController _pageController;
-  final _switching = ValueNotifier(false);
 
   List<int>? _order;
   int _slide = 0;
@@ -370,8 +367,8 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
     if (index == -1) {
       return;
     }
-    // Slide only: cross-fading tabs stack two pages semi-transparently,
-    // which reads as ghosting/overlap on the simplified three-tab UI.
+    // Slide only, with opaque pages: cross-fading or snapshotting tabs
+    // stacks two pages semi-transparently and reads as ghosting.
     final isMobile = ref.read(isMobileViewProvider);
     final slide = ++_slide;
     final page = _pageController.hasClients
@@ -383,7 +380,6 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
       _pageController.jumpToPage(current);
     }
     if (!isMobile || ignoreAnimateTo) {
-      _switching.value = false;
       _pageController.jumpToPage(index);
       return;
     }
@@ -397,16 +393,14 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
       });
       _pageController.jumpToPage(adjacent);
     }
-    _switching.value = true;
     await _pageController.animateToPage(
       index,
-      duration: kTabScrollDuration,
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
     );
     if (!mounted || slide != _slide) {
       return;
     }
-    _switching.value = false;
     if (_order != null) {
       setState(() => _order = null);
     }
@@ -420,7 +414,6 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
   @override
   void dispose() {
     _pageController.dispose();
-    _switching.dispose();
     super.dispose();
   }
 
@@ -429,7 +422,6 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
     final itemCount = ref.watch(
       currentNavigationItemsStateProvider.select((state) => state.value.length),
     );
-    const fade = false;
     return PageView.builder(
       controller: _pageController,
       physics: const NeverScrollableScrollPhysics(),
@@ -448,93 +440,14 @@ class _HomePageViewState extends ConsumerState<_HomePageView> {
       },
       itemBuilder: (context, index) {
         final page = widget.pageBuilder(context, _order?[index] ?? index);
-        return _FadeTabPage(
+        // Opaque page background: during the slide the neighbouring
+        // page must never show through this one.
+        return ColoredBox(
           key: page.key,
-          controller: _pageController,
-          switching: _switching,
-          position: index,
-          enabled: fade,
+          color: SurfaceLevel.page.colorOf(context.colorScheme),
           child: page,
         );
       },
-    );
-  }
-}
-
-const _restingDelta = 0.001;
-
-/// Cancels the page view's slide so a tab switch cross-fades in place, and
-/// wraps every page even when off so switching the setting keeps their state.
-/// A page off its resting place is drawn from a snapshot, as a moving route is.
-class _FadeTabPage extends StatefulWidget {
-  const _FadeTabPage({
-    super.key,
-    required this.controller,
-    required this.switching,
-    required this.position,
-    required this.enabled,
-    required this.child,
-  });
-
-  final PageController controller;
-
-  /// While set, the page at rest also draws from its snapshot.
-  final ValueListenable<bool> switching;
-  final int position;
-  final bool enabled;
-  final Widget child;
-
-  @override
-  State<_FadeTabPage> createState() => _FadeTabPageState();
-}
-
-class _FadeTabPageState extends State<_FadeTabPage> {
-  final _snapshot = SnapshotController();
-
-  @override
-  void dispose() {
-    _snapshot.dispose();
-    super.dispose();
-  }
-
-  // Not controller.page: it clamps to the extent of the last layout, which a
-  // page inserted before the current one outgrows before the next layout.
-  double get _delta {
-    final controller = widget.controller;
-    if (!controller.hasClients) {
-      return 0;
-    }
-    final metrics = controller.position;
-    if (!metrics.hasContentDimensions || metrics.viewportDimension == 0) {
-      return 0;
-    }
-    final page = metrics.pixels / metrics.viewportDimension;
-    return (widget.position - page).clamp(-1.0, 1.0);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge([widget.controller, widget.switching]),
-      builder: (_, child) {
-        final offset = _delta;
-        _snapshot.allowSnapshotting =
-            widget.switching.value || offset.abs() > _restingDelta;
-        final delta = widget.enabled ? offset : 0.0;
-        return FractionalTranslation(
-          translation: Offset(-delta, 0),
-          child: Opacity(opacity: 1 - delta.abs(), child: child),
-        );
-      },
-      child: SnapshotWidget(
-        controller: _snapshot,
-        mode: SnapshotMode.permissive,
-        autoresize: true,
-        child: LiquidGlassHost(
-          enabled: LiquidGlassScope.of(context),
-          child: widget.child,
-        ),
-      ),
     );
   }
 }

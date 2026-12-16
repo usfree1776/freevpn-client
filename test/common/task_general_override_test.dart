@@ -34,7 +34,8 @@ void main() {
     final config = await _configOf(const PatchClashConfig());
 
     for (final MapEntry(:key, :value) in _profile.entries) {
-      expect(config[key], value, reason: key);
+      // FreeVPN leak policy forces core IPv6 off whatever the profile says.
+      expect(config[key], key == 'ipv6' ? false : value, reason: key);
     }
   });
 
@@ -53,7 +54,7 @@ void main() {
     expect(config['tcp-concurrent'], true);
     expect(config['geodata-loader'], 'memconservative');
     expect(config['unified-delay'], false);
-    expect(config['ipv6'], true);
+    expect(config['ipv6'], false); // forced off by leak policy
   });
 
   test('keeps the test URL out of the profile', () async {

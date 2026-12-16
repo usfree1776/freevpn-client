@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -213,6 +214,15 @@ class FreeVpnController extends Notifier<FreeVpnState>
     await _loadSelection();
     if (ref.read(patchClashConfigProvider).mode == Mode.direct) {
       ref.read(setupActionProvider.notifier).changeMode(Mode.rule);
+    }
+    // Desktop must run the TUN, not just the system proxy: UDP/WebRTC,
+    // DNS and IPv6 bypass a TCP system proxy entirely and leak. The
+    // setup flow asks for admin authorization when the core starts.
+    if (system.isDesktop &&
+        !ref.read(patchClashConfigProvider).tun.enable) {
+      ref
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith.tun(enable: true));
     }
     var loggedIn = await _client.isLoggedIn;
     var restored = false;
@@ -516,6 +526,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         usingCachedConfig: false,
         clearMessage: true,
       );
+      unawaited(pingAllNodes());
       return (message: '已是最新，共 $count 个节点', success: true);
     }
     final wasConnected = ref.read(isStartProvider);
@@ -1059,6 +1070,10 @@ class FreeVpnController extends Notifier<FreeVpnState>
       }
       if (retried || state.usingCachedConfig) {
         state = state.copyWith(clearMessage: true);
+      }
+      final connectedNode = state.autoNode ?? state.manualNode;
+      if (connectedNode != null && connectedNode.isNotEmpty) {
+        unawaited(pingNode(connectedNode));
       }
       _reporter.observe(ref.read(totalTrafficProvider));
       _startTrafficTimer();

@@ -55,7 +55,7 @@ void main() {
     final dns = await _dnsOf(rawConfig: {'dns': _profileDns});
 
     expect(dns['nameserver'], ['1.1.1.1']);
-    expect(dns['ipv6'], true);
+    expect(dns['ipv6'], false); // FreeVPN leak policy forces it off
     expect(dns['listen'], '0.0.0.0:53');
     expect(dns['fallback-filter'], {
       'geoip': true,
@@ -67,7 +67,8 @@ void main() {
     final dns = await _dnsOf(rawConfig: {'dns': _profileDns}, keys: {});
 
     expect(dns['nameserver'], ['9.9.9.9']);
-    expect(dns.containsKey('ipv6'), isFalse);
+    expect(dns['ipv6'], false); // forced off even without picked keys
+    expect(dns['respect-rules'], true);
     expect(dns['fallback-filter'], {
       'geoip': false,
       'domain': ['keep.me'],
@@ -83,7 +84,8 @@ void main() {
         'enable': true,
         'enhanced-mode': 'fake-ip',
         'nameserver': ['1.1.1.1'],
-        'ipv6': true,
+        'ipv6': false,
+        'respect-rules': true,
         'fallback-filter': {'geoip': true},
       });
     },

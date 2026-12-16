@@ -66,6 +66,20 @@ void main() {
     expect(untouched.containsKey('dns-mode'), isFalse);
   });
 
+  test('forces strict-route on for the FreeVPN leak policy', () async {
+    final tun = await _tunOf(
+      rawConfig: {
+        'tun': {'strict-route': false},
+      },
+      overrides: const ProfileOverrides(
+        tun: ProfileTun(strictRoute: false),
+        tunOverrideKeys: {TunOverrideKey.strictRoute},
+      ),
+    );
+
+    expect(tun['strict-route'], true);
+  });
+
   test('writes the selected keys beside the network settings', () async {
     final tun = await _tunOf(rawConfig: {});
 

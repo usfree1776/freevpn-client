@@ -5,6 +5,8 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/freevpn/freevpn_controller.dart';
 import 'package:fl_clash/freevpn/refresh_nodes_button.dart';
+import 'package:fl_clash/freevpn/tcp_ping.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -168,12 +170,8 @@ class ProxiesTabViewState extends ConsumerState<ProxiesTabView>
     final groups = ref.watch(
       proxiesTabStateProvider.select((state) => state.groups),
     );
-    final cardType = ref.watch(
-      proxiesTabStateProvider.select((state) => state.proxyCardType),
-    );
-    final proxiesLayout = ref.watch(
-      proxiesStyleSettingProvider.select((state) => state.layout),
-    );
+    const cardType = ProxyCardType.standard;
+    const proxiesLayout = ProxiesLayout.standard;
     final isSearching = ref.watch(
       queryProvider(
         QueryTag.proxies,
@@ -198,18 +196,35 @@ class ProxiesTabViewState extends ConsumerState<ProxiesTabView>
                       top: context.contentTopPadding - context.appBarInset,
                       bottom: 16,
                     ),
-                    child: Row(
-                      spacing: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
-                        Expanded(
-                          child: GroupTabs(
-                            controller: controller,
-                            groups: groups,
+                        GroupTabs(controller: controller, groups: groups),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            spacing: 10,
+                            children: [
+                              _PingAllButton(onPressed: delayTestCurrentGroup),
+                              const FreeVpnRefreshNodesButton(),
+                              Expanded(
+                                child: Text(
+                                  '点节点即可切换，绿色为使用中',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.end,
+                                  style: AppTextStyle.footnote
+                                      .of(context)
+                                      .copyWith(
+                                        color: context
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.only(right: 16),
-                          child: FreeVpnRefreshNodesButton(),
                         ),
                       ],
                     ),
@@ -306,6 +321,25 @@ class ProxyGroupView extends ConsumerWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+/// Labelled 测速 button for the whole node list, with a busy state.
+class _PingAllButton extends ConsumerWidget {
+  const _PingAllButton({required this.onPressed});
+
+  final Future<void> Function() onPressed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final testing = ref.watch(
+      tcpPingProvider.select((state) => state.isTesting),
+    );
+    return TonalButton(
+      glyph: AppGlyphs.bolt,
+      label: testing ? '测速中…' : '测速',
+      onPressed: testing ? null : () => unawaited(onPressed()),
     );
   }
 }

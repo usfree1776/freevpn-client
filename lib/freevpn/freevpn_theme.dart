@@ -7,14 +7,14 @@ import 'package:prism_ui/prism_ui.dart';
 abstract final class FreeVpnPalette {
   static const cream = Color(0xFFF6F3E9);
   static const card = Color(0xFFEDF5DF);
-  static const cardDeep = Color(0xFFDDEBC8);
+  static const cardDeep = Color(0xFFCFE3B2);
   static const accent = Color(0xFF57A83B);
-  static const accentDeep = Color(0xFF4C9633);
+  static const accentDeep = Color(0xFF35701F);
   static const accentLight = Color(0xFF8FD45F);
   static const ink = Color(0xFF24301D);
-  static const inkMuted = Color(0xFF68755E);
-  static const mutedFill = Color(0xFFB7C8A8);
-  static const mutedFillDeep = Color(0xFF93AC82);
+  static const inkMuted = Color(0xFF42543A);
+  static const mutedFill = Color(0xFF9DB48C);
+  static const mutedFillDeep = Color(0xFF74915F);
 
   static const accentGradient = LinearGradient(
     begin: Alignment.topLeft,
@@ -36,7 +36,7 @@ ColorScheme freeVpnColorScheme() {
     onPrimary: Color(0xFFFFFFFF),
     primaryContainer: Color(0xFFD8EFC0),
     onPrimaryContainer: Color(0xFF2C5A1B),
-    secondary: Color(0xFF7C9A4E),
+    secondary: Color(0xFF5C7A38),
     onSecondary: Color(0xFFFFFFFF),
     secondaryContainer: Color(0xFFE4EED3),
     onSecondaryContainer: Color(0xFF3E5226),
@@ -58,8 +58,8 @@ ColorScheme freeVpnColorScheme() {
     surfaceContainerHigh: Color(0xFFE3EFD2),
     surfaceContainerHighest: FreeVpnPalette.cardDeep,
     onSurfaceVariant: FreeVpnPalette.inkMuted,
-    outline: Color(0xFFA9B99A),
-    outlineVariant: Color(0xFFD3DEC4),
+    outline: Color(0xFF7E9470),
+    outlineVariant: Color(0xFFB9CBA4),
     shadow: Color(0xFF3A4A2E),
     scrim: FreeVpnPalette.ink,
     inverseSurface: Color(0xFF2E3D26),
@@ -111,6 +111,39 @@ String freeVpnFormatDuration(int? milliseconds) {
   return '${two(hours)}:${two(minutes)}:${two(seconds)}';
 }
 
+/// Delay colour bands shared by the home card and the node list:
+/// green fast, amber fair, orange slow, red timeout, muted unknown.
+Color freeVpnDelayColor(int? ms, {bool tested = false}) {
+  if (ms == null) {
+    return tested ? const Color(0xFFB3261E) : FreeVpnPalette.inkMuted;
+  }
+  if (ms < 150) {
+    return FreeVpnPalette.accentDeep;
+  }
+  if (ms < 300) {
+    return const Color(0xFF8A6D00);
+  }
+  if (ms < 600) {
+    return const Color(0xFFB3540A);
+  }
+  return const Color(0xFFB3261E);
+}
+
+/// One smoothing step for the displayed speed. Traffic samples arrive
+/// in bursts, so a raw zero between bursts must decay the reading
+/// instead of flickering it to 0 B/s; a real stop still reaches zero
+/// within a few samples.
+double freeVpnSmoothSpeed(double previous, double sample) {
+  if (sample <= 0) {
+    final decayed = previous * 0.55;
+    return decayed < 512 ? 0 : decayed;
+  }
+  if (previous <= 0) {
+    return sample;
+  }
+  return previous * 0.45 + sample * 0.55;
+}
+
 class FreeVpnCard extends StatelessWidget {
   const FreeVpnCard({
     super.key,
@@ -144,20 +177,28 @@ class FreeVpnPageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final footer = this.footer;
-    final scroll = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        context.contentTopPadding,
-        16,
-        24 + (footer == null ? context.bottomInset : 0),
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 14,
-            children: children,
+    final topPadding = context.contentTopPadding;
+    final bottomPadding = 40.0 + (footer == null ? context.bottomInset : 0);
+    final scroll = LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(16, topPadding, 16, bottomPadding),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              minHeight: math.max(
+                0.0,
+                constraints.maxHeight - topPadding - bottomPadding,
+              ),
+            ),
+            child: IntrinsicHeight(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: children,
+              ),
+            ),
           ),
         ),
       ),
@@ -198,17 +239,19 @@ class FreeVpnInfoRow extends StatelessWidget {
     return Row(
       spacing: 12,
       children: [
-        Text(
-          label,
-          style: AppTextStyle.subheadline
-              .of(context)
-              .copyWith(color: FreeVpnPalette.inkMuted),
+        Flexible(
+          child: Text(
+            label,
+            softWrap: true,
+            style: AppTextStyle.subheadline
+                .of(context)
+                .copyWith(color: FreeVpnPalette.inkMuted),
+          ),
         ),
         Expanded(
           child: Text(
             value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            softWrap: true,
             textAlign: TextAlign.end,
             style: AppTextStyle.subheadline
                 .of(context, emphasized: true)
