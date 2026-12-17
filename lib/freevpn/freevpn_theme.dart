@@ -267,7 +267,7 @@ class FreeVpnPageBody extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: 560,
+              maxWidth: constraints.maxWidth > 900 ? 1080 : 560,
               minHeight: math.max(
                 0.0,
                 constraints.maxHeight - topPadding - bottomPadding,
@@ -307,7 +307,7 @@ class FreeVpnPageBody extends StatelessWidget {
           ),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+              constraints: const BoxConstraints(maxWidth: 1080),
               child: footer,
             ),
           ),

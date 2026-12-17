@@ -9,6 +9,7 @@ import 'freevpn_controller.dart';
 import 'freevpn_theme.dart';
 import 'node_meta.dart';
 import 'tcp_ping.dart';
+import 'world_map.dart';
 
 /// Latest TCP ping for a node, as text.
 class FreeVpnDelayText extends ConsumerWidget {
@@ -346,9 +347,10 @@ class FreeVpnCountryCards extends ConsumerWidget {
                   Row(
                     spacing: 8,
                     children: [
-                      EmojiText(
-                        country.flag,
-                        style: const TextStyle(fontSize: 20, height: 1),
+                      FreeVpnMiniWorldMap(
+                        country: country,
+                        width: 52,
+                        selected: selected,
                       ),
                       Expanded(
                         child: Text(
@@ -424,7 +426,7 @@ class FreeVpnCountryChips extends ConsumerWidget {
         ? ''
         : freeVpnCountryOf(currentNode!).code;
     return SizedBox(
-      height: 40,
+      height: 42,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: groups.length,
@@ -465,6 +467,11 @@ class FreeVpnCountryChips extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 7,
                 children: [
+                  FreeVpnMiniWorldMap(
+                    country: country,
+                    width: 40,
+                    selected: selected,
+                  ),
                   EmojiText(
                     country.flag,
                     style: const TextStyle(fontSize: 17, height: 1),

@@ -16,6 +16,7 @@ import 'freevpn_widgets.dart';
 import 'node_meta.dart';
 import 'refresh_nodes_button.dart';
 import 'tcp_ping.dart';
+import 'world_map.dart';
 
 enum _Filter { all, free, premium, favorites }
 
@@ -214,6 +215,7 @@ class _FreeVpnServersPageState extends ConsumerState<FreeVpnServersPage> {
                 child: Row(
                   spacing: 8,
                   children: [
+                    FreeVpnMiniWorldMap(country: country, width: 40),
                     EmojiText(
                       country.flag,
                       style: const TextStyle(fontSize: 16, height: 1),
@@ -411,7 +413,11 @@ class _NodeRow extends StatelessWidget {
       child: Row(
         spacing: 11,
         children: [
-          FreeVpnCodeAvatar(country: entry.country, size: 44, selected: inUse),
+          FreeVpnMiniWorldMap(
+            country: entry.country,
+            width: 54,
+            selected: inUse,
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

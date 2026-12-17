@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
 
 import 'freevpn_theme.dart';
+import 'node_meta.dart';
 
 /// Rotating holographic wireframe globe: faint lat/long lines, a
 /// dashed orbit ring, glowing dots at the countries that actually
@@ -139,6 +141,122 @@ const _countryLatLon = <String, (double, double)>{
   'RU': (60, 90),
 };
 
+/// Simplified continent spans per latitude band (degrees), drawn
+/// as a dot matrix. Hand-made approximations, no copied assets:
+/// Americas, Europe/Africa, Asia and Australia stay recognisable
+/// as the globe rotates and in the flat mini-map icons.
+const _landSpans = <(double, List<(double, double)>)>[
+  (72, [(-165, -60), (-55, -22), (25, 180)]),
+  (67, [(-168, -55), (-53, -22), (-20, -13), (5, 180)]),
+  (62, [(-165, -55), (-50, -25), (-22, -14), (0, 180)]),
+  (57, [(-140, -55), (-46, -28), (-8, 180)]),
+  (52, [(-128, -55), (-6, 142)]),
+  (47, [(-124, -66), (-2, 136), (140, 146)]),
+  (42, [(-124, -70), (-9, 132), (138, 142)]),
+  (37, [(-122, -75), (-10, 36), (36, 122), (133, 140)]),
+  (32, [(-117, -80), (-10, 32), (34, 122)]),
+  (27, [(-112, -80), (-16, 35), (35, 58), (66, 122)]),
+  (22, [(-106, -86), (-17, 38), (40, 58), (70, 90), (92, 108), (118, 122)]),
+  (17, [(-97, -84), (-17, 42), (72, 89), (93, 108), (119, 122)]),
+  (12, [(-86, -77), (-16, 48), (75, 85), (96, 107), (117, 122)]),
+  (7, [(-78, -58), (-14, 46), (77, 82), (97, 106), (100, 122), (131, 141)]),
+  (2, [(-80, -50), (8, 42), (99, 120), (131, 141)]),
+  (-3, [(-81, -36), (11, 41), (109, 141), (142, 148)]),
+  (-8, [(-78, -36), (12, 41), (112, 142), (143, 148)]),
+  (-13, [(-76, -38), (12, 41), (113, 143)]),
+  (-18, [(-72, -40), (12, 37), (44, 50), (113, 147)]),
+  (-23, [(-70, -42), (13, 35), (44, 50), (114, 151)]),
+  (-28, [(-70, -49), (15, 33), (45, 50), (114, 153)]),
+  (-33, [(-71, -53), (17, 31), (115, 152), (172, 178)]),
+  (-38, [(-73, -58), (19, 27), (141, 150), (167, 177)]),
+  (-43, [(-73, -65), (167, 174)]),
+  (-48, [(-74, -67)]),
+];
+
+/// Precomputed land dots as (latitude, longitude) in degrees.
+final List<(double, double)> freeVpnLandDots = [
+  for (final (lat, spans) in _landSpans)
+    for (final (start, end) in spans)
+      for (var lon = start; lon <= end; lon += 3.6) (lat, lon),
+];
+
+/// Flat dotted world-map icon with [country] highlighted in mint.
+/// Used on country chips/cards and the selected-node card.
+class FreeVpnMiniWorldMap extends StatelessWidget {
+  const FreeVpnMiniWorldMap({
+    super.key,
+    required this.country,
+    this.width = 46,
+    this.selected = false,
+  });
+
+  final FreeVpnCountry country;
+  final double width;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: FreeVpnPalette.cardDeep,
+        shape: AppShape.all(9).copyWith(
+          side: BorderSide(
+            color: selected ? FreeVpnPalette.accent : FreeVpnPalette.border,
+            width: selected ? 1.3 : 1,
+          ),
+        ),
+      ),
+      child: SizedBox(
+        width: width,
+        height: width * 0.66,
+        child: CustomPaint(
+          painter: _MiniMapPainter(country.code, selected),
+          size: Size.infinite,
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniMapPainter extends CustomPainter {
+  const _MiniMapPainter(this.code, this.selected);
+
+  final String code;
+  final bool selected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Offset at(double lat, double lon) =>
+        Offset((lon + 180) / 360 * size.width, (78 - lat) / 132 * size.height);
+    final land = Paint()..color = FreeVpnPalette.accent.withValues(alpha: 0.42);
+    for (final (lat, lon) in freeVpnLandDots) {
+      canvas.drawCircle(at(lat, lon), 0.85, land);
+    }
+    final latLon = _countryLatLon[code];
+    if (latLon != null) {
+      final point = at(latLon.$1, latLon.$2);
+      canvas.drawCircle(
+        point,
+        6.5,
+        Paint()
+          ..color = FreeVpnPalette.accent.withValues(
+            alpha: selected ? 0.4 : 0.28,
+          ),
+      );
+      canvas.drawCircle(
+        point,
+        2.6,
+        Paint()..color = FreeVpnPalette.accentLight,
+      );
+      canvas.drawCircle(point, 1.2, Paint()..color = FreeVpnPalette.onAccent);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MiniMapPainter oldDelegate) =>
+      oldDelegate.code != code || oldDelegate.selected != selected;
+}
+
 class _GlobePainter extends CustomPainter {
   const _GlobePainter({
     required this.countryCodes,
@@ -161,7 +279,7 @@ class _GlobePainter extends CustomPainter {
     final radius = math.min(size.width, size.height) * 0.44;
     final baseAlpha = active ? 1.0 : 0.45;
     final line = Paint()
-      ..color = FreeVpnPalette.accent.withValues(alpha: 0.30 * baseAlpha)
+      ..color = FreeVpnPalette.accent.withValues(alpha: 0.13 * baseAlpha)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
@@ -183,7 +301,7 @@ class _GlobePainter extends CustomPainter {
     );
     canvas.drawCircle(center, radius, line);
 
-    final rot = phase * math.pi * 2 + 0.95;
+    final rot = phase * math.pi * 2 + 1.35;
     for (final lat in [-60.0, -30.0, 0.0, 30.0, 60.0]) {
       final rad = lat * math.pi / 180;
       final y = center.dy - radius * math.sin(rad);
@@ -209,13 +327,14 @@ class _GlobePainter extends CustomPainter {
         ),
         Paint()
           ..color = FreeVpnPalette.accent.withValues(
-            alpha: (front ? 0.36 : 0.12) * baseAlpha,
+            alpha: (front ? 0.16 : 0.06) * baseAlpha,
           )
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1,
       );
     }
 
+    _landDots(canvas, center, radius, rot, baseAlpha);
     _orbitRing(canvas, center, radius, baseAlpha);
 
     final points = <String, Offset>{};
@@ -274,6 +393,35 @@ class _GlobePainter extends CustomPainter {
           ..color = FreeVpnPalette.accent.withValues(alpha: (1 - t) * 0.4)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.6,
+      );
+    }
+  }
+
+  void _landDots(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double rot,
+    double baseAlpha,
+  ) {
+    for (final (latDeg, lonDeg) in freeVpnLandDots) {
+      final lat = latDeg * math.pi / 180;
+      final lon = lonDeg * math.pi / 180 + rot;
+      final z = math.cos(lat) * math.cos(lon);
+      if (z <= 0.04) {
+        continue;
+      }
+      final point = Offset(
+        center.dx + math.cos(lat) * math.sin(lon) * radius,
+        center.dy - math.sin(lat) * radius,
+      );
+      canvas.drawCircle(
+        point,
+        1.15 + z * 1.45,
+        Paint()
+          ..color = FreeVpnPalette.accentLight.withValues(
+            alpha: (0.24 + z * 0.7) * baseAlpha,
+          ),
       );
     }
   }

@@ -247,62 +247,102 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
                 .of(context)
                 .copyWith(color: FreeVpnPalette.inkMuted),
           ),
-          _Hero(
-            running: running,
-            busy: state.busy,
-            disconnecting: _disconnecting,
-            countryCodes: {
-              for (final entry in entries)
-                if (!entry.locked && entry.country.code.isNotEmpty)
-                  entry.country.code,
+          Builder(
+            builder: (context) {
+              final wide = MediaQuery.sizeOf(context).width > 900;
+              final hero = _Hero(
+                running: running,
+                busy: state.busy,
+                disconnecting: _disconnecting,
+                countryCodes: {
+                  for (final entry in entries)
+                    if (!entry.locked && entry.country.code.isNotEmpty)
+                      entry.country.code,
+                },
+                selectedCode: country.code,
+                onToggle: state.busy ? null : () => _toggle(running),
+              );
+              final status = _StatusBlock(
+                running: running,
+                busy: state.busy,
+                disconnecting: _disconnecting,
+                runTime: runTime,
+                country: country,
+                health: health,
+                hasNode: currentNode != null,
+              );
+              final stats = _StatsCard(
+                delayMs: delayMs,
+                delayTested: delayTested,
+                delayUpdatedAt: delayUpdatedAt,
+                hasNode: currentNode != null,
+                downSpeed: downSpeed,
+                upSpeed: upSpeed,
+                sessionBytes: total.down.toInt() + total.up.toInt(),
+                downloadSamples: running ? List.of(_downloadSamples) : const [],
+                uploadSamples: running ? List.of(_uploadSamples) : const [],
+              );
+              final selectedCard = _SelectedNodeCard(
+                currentNode: currentNode,
+                country: country,
+                manual: state.selectionMode == FreeVpnSelectionMode.manual,
+                isPremiumNode: currentEntry?.isPremium ?? false,
+                onTap: () => _toPage(PageLabel.proxies),
+              );
+              final chips = FreeVpnCountryChips(
+                entries: entries,
+                currentNode: currentNode,
+              );
+              final routing = Row(
+                spacing: 10,
+                children: [
+                  Expanded(
+                    child: FreeVpnSegmented<bool>(
+                      segments: const [(false, '智能路由'), (true, '代理全局')],
+                      value: mode == Mode.global,
+                      compact: true,
+                      onChanged: (global) =>
+                          unawaited(controller.setGlobalMode(global)),
+                    ),
+                  ),
+                  const FreeVpnRefreshNodesButton(),
+                ],
+              );
+              final ad = showAd ? _AdBanner(ads: state.ads) : null;
+              if (wide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        spacing: 8,
+                        children: [hero, status, stats],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        spacing: 8,
+                        children: [selectedCard, chips, routing, ?ad],
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                spacing: 8,
+                children: [
+                  hero,
+                  status,
+                  stats,
+                  selectedCard,
+                  chips,
+                  routing,
+                  ?ad,
+                ],
+              );
             },
-            selectedCode: country.code,
-            onToggle: state.busy ? null : () => _toggle(running),
           ),
-          _StatusBlock(
-            running: running,
-            busy: state.busy,
-            disconnecting: _disconnecting,
-            runTime: runTime,
-            country: country,
-            health: health,
-            hasNode: currentNode != null,
-          ),
-          _StatsCard(
-            delayMs: delayMs,
-            delayTested: delayTested,
-            delayUpdatedAt: delayUpdatedAt,
-            hasNode: currentNode != null,
-            downSpeed: downSpeed,
-            upSpeed: upSpeed,
-            sessionBytes: total.down.toInt() + total.up.toInt(),
-            downloadSamples: running ? List.of(_downloadSamples) : const [],
-            uploadSamples: running ? List.of(_uploadSamples) : const [],
-          ),
-          _SelectedNodeCard(
-            currentNode: currentNode,
-            country: country,
-            manual: state.selectionMode == FreeVpnSelectionMode.manual,
-            isPremiumNode: currentEntry?.isPremium ?? false,
-            onTap: () => _toPage(PageLabel.proxies),
-          ),
-          FreeVpnCountryChips(entries: entries, currentNode: currentNode),
-          Row(
-            spacing: 10,
-            children: [
-              Expanded(
-                child: FreeVpnSegmented<bool>(
-                  segments: const [(false, '智能路由'), (true, '代理全局')],
-                  value: mode == Mode.global,
-                  compact: true,
-                  onChanged: (global) =>
-                      unawaited(controller.setGlobalMode(global)),
-                ),
-              ),
-              const FreeVpnRefreshNodesButton(),
-            ],
-          ),
-          if (showAd) _AdBanner(ads: state.ads),
         ],
       ),
     );
@@ -357,7 +397,7 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 196,
+      height: 184,
       child: Stack(
         alignment: Alignment.center,
         clipBehavior: Clip.none,
@@ -366,7 +406,7 @@ class _Hero extends StatelessWidget {
             countryCodes: countryCodes,
             selectedCode: selectedCode,
             active: running && !disconnecting,
-            size: 272,
+            size: 296,
           ),
           _PowerButton(
             running: running,
@@ -516,7 +556,7 @@ class _PowerButton extends StatelessWidget {
           ),
           DecoratedBox(
             decoration: ShapeDecoration(
-              color: const Color(0xE60B120E),
+              color: const Color(0xB30B120E),
               shape: CircleBorder(
                 side: BorderSide(
                   color: running
@@ -664,7 +704,7 @@ class _StatsCard extends StatelessWidget {
             ],
           ),
           SizedBox(
-            height: 42,
+            height: 38,
             child: RepaintBoundary(
               child: CustomPaint(
                 painter: _DualLinePainter(downloadSamples, uploadSamples),
@@ -752,7 +792,7 @@ class _SelectedNodeCard extends StatelessWidget {
       child: Row(
         spacing: 11,
         children: [
-          FreeVpnCodeAvatar(country: country, size: 42),
+          FreeVpnMiniWorldMap(country: country, width: 56, selected: true),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
