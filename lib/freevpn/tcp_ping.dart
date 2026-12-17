@@ -137,6 +137,7 @@ class TcpPingState {
     this.results = const {},
     this.testing = const {},
     this.isTesting = false,
+    this.updatedAt = const {},
   });
 
   /// Last measured connect time per node name; null means it timed out.
@@ -145,15 +146,20 @@ class TcpPingState {
   final Set<String> testing;
   final bool isTesting;
 
+  /// When each node's result last landed, for the freshness label.
+  final Map<String, DateTime> updatedAt;
+
   TcpPingState copyWith({
     Map<String, int?>? results,
     Set<String>? testing,
     bool? isTesting,
+    Map<String, DateTime>? updatedAt,
   }) {
     return TcpPingState(
       results: results ?? this.results,
       testing: testing ?? this.testing,
       isTesting: isTesting ?? this.isTesting,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }
@@ -202,6 +208,7 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
       final testing = {...state.testing}..remove(target.name);
       state = state.copyWith(
         results: {...state.results, target.name: ms},
+        updatedAt: {...state.updatedAt, target.name: DateTime.now()},
         testing: testing,
         isTesting: testing.isNotEmpty,
       );
@@ -245,6 +252,7 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
         if (_isCurrent(target.name, tokens[target.name]!, epoch)) {
           state = state.copyWith(
             results: {...state.results, target.name: ms},
+            updatedAt: {...state.updatedAt, target.name: DateTime.now()},
             testing: {...state.testing}..remove(target.name),
           );
         }

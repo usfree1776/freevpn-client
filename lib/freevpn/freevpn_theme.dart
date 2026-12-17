@@ -8,13 +8,13 @@ import 'package:prism_ui/prism_ui.dart';
 /// only for warnings/uploads. Names kept from the light theme so
 /// every page flips together: ink is now the white foreground.
 abstract final class FreeVpnPalette {
-  static const bg = Color(0xFF050807);
+  static const bg = Color(0xFF040706);
   static const cream = bg;
-  static const card = Color(0xFF0D1210);
+  static const card = Color(0xFF101613);
   static const cardDeep = Color(0xFF14201A);
   static const mintSoft = Color(0xFF123528);
   static const track = Color(0xFF0A0F0D);
-  static const border = Color(0xFF1E2B25);
+  static const border = Color(0xFF26332C);
   static const accent = Color(0xFF2EE6A8);
   static const accentDeep = Color(0xFF34E3A5);
   static const accentLight = Color(0xFF6FF2C4);
@@ -26,7 +26,7 @@ abstract final class FreeVpnPalette {
   static const pinkDeep = amber;
   static const pinkSoft = amberSoft;
   static const ink = Color(0xFFF4F7F5);
-  static const inkMuted = Color(0xFF8A9790);
+  static const inkMuted = Color(0xFFA9B8AF);
   static const mutedFill = Color(0xFF3A4741);
   static const mutedFillDeep = Color(0xFF5C6B63);
   static const onAccent = Color(0xFF04120B);
@@ -188,13 +188,13 @@ Color freeVpnDelayColor(int? ms, {bool tested = false}) {
 /// within a few samples.
 double freeVpnSmoothSpeed(double previous, double sample) {
   if (sample <= 0) {
-    final decayed = previous * 0.55;
-    return decayed < 512 ? 0 : decayed;
+    final decayed = previous * 0.65;
+    return decayed < 128 ? 0 : decayed;
   }
   if (previous <= 0) {
     return sample;
   }
-  return previous * 0.45 + sample * 0.55;
+  return previous * 0.65 + sample * 0.35;
 }
 
 /// Dark card, hairline border, 16px corners.
@@ -242,6 +242,7 @@ class FreeVpnPageBody extends StatelessWidget {
     required this.children,
     this.footer,
     this.background,
+    this.compact = false,
   });
 
   final List<Widget> children;
@@ -250,11 +251,15 @@ class FreeVpnPageBody extends StatelessWidget {
   /// Painted behind the scroll content (home world map).
   final Widget? background;
 
+  /// Tighter spacing and bottom padding for the one-screen home.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final footer = this.footer;
     final topPadding = context.contentTopPadding;
-    final bottomPadding = 40.0 + (footer == null ? context.bottomInset : 0);
+    final bottomPadding =
+        (compact ? 10.0 : 40.0) + (footer == null ? context.bottomInset : 0);
     Widget scroll = LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -271,7 +276,7 @@ class FreeVpnPageBody extends StatelessWidget {
             child: IntrinsicHeight(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
+                spacing: compact ? 8 : 12,
                 children: children,
               ),
             ),
@@ -280,14 +285,13 @@ class FreeVpnPageBody extends StatelessWidget {
       ),
     );
     final background = this.background;
-    if (background != null) {
-      scroll = Stack(
-        children: [
-          Positioned.fill(child: background),
-          Positioned.fill(child: scroll),
-        ],
-      );
-    }
+    scroll = Stack(
+      children: [
+        const Positioned.fill(child: _FreeVpnBackdrop()),
+        if (background != null) Positioned.fill(child: background),
+        Positioned.fill(child: scroll),
+      ],
+    );
     if (footer == null) {
       return scroll;
     }
@@ -529,6 +533,26 @@ class FreeVpnGradientButton extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Near-black green-tinted backdrop with a faint mint vignette at
+/// the top; opaque so the device wallpaper never shows through.
+class _FreeVpnBackdrop extends StatelessWidget {
+  const _FreeVpnBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -0.85),
+          radius: 1.15,
+          colors: [Color(0xFF0A1712), FreeVpnPalette.bg],
+          stops: [0, 0.72],
+        ),
       ),
     );
   }

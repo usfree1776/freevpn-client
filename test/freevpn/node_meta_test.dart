@@ -4,6 +4,17 @@ import 'package:fl_clash/freevpn/node_meta.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('node title does not duplicate the country prefix', () {
+    expect(
+      freeVpnNodeTitle('🇺🇸 美国线路42', const FreeVpnCountry('US', '美国')),
+      '美国线路42',
+    );
+    expect(
+      freeVpnNodeTitle('🇨🇦 线路3', const FreeVpnCountry('CA', '加拿大')),
+      '加拿大 · 线路3',
+    );
+  });
+
   test('country comes from flag emoji, then keywords', () {
     expect(freeVpnCountryOf('🇺🇸 美国线路86').code, 'US');
     expect(freeVpnCountryOf('🇨🇦 线路3').name, '加拿大');

@@ -21,12 +21,15 @@ void main() {
     var value = freeVpnSmoothSpeed(0, 1024 * 1024);
     expect(value, 1024 * 1024);
     value = freeVpnSmoothSpeed(value, 0);
+    expect(value, greaterThan(1024 * 512));
+    value = freeVpnSmoothSpeed(value, 0);
+    value = freeVpnSmoothSpeed(value, 0);
     expect(value, greaterThan(0));
     for (var i = 0; i < 20; i++) {
       value = freeVpnSmoothSpeed(value, 0);
     }
     expect(value, 0);
-    expect(freeVpnSmoothSpeed(1000, 3000), 2100);
+    expect(freeVpnSmoothSpeed(1000, 3000), 1700);
   });
 
   test('delay colours band fast to timeout, muted when unknown', () {

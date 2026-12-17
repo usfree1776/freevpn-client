@@ -231,6 +231,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
     };
 
     return Scaffold(
+      backgroundColor: FreeVpnPalette.bg,
       title: '测速',
       body: FreeVpnPageBody(
         children: [

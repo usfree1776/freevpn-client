@@ -130,6 +130,7 @@ class _FreeVpnServersPageState extends ConsumerState<FreeVpnServersPage> {
     final controller = ref.read(freeVpnControllerProvider.notifier);
 
     return Scaffold(
+      backgroundColor: FreeVpnPalette.bg,
       title: '选择节点',
       body: FreeVpnPageBody(
         children: [

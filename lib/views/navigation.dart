@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/freevpn/freevpn_theme.dart';
 import 'package:fl_clash/freevpn/home_page.dart';
 import 'package:fl_clash/freevpn/my_page.dart';
 import 'package:fl_clash/freevpn/servers_page.dart';
@@ -18,7 +19,7 @@ class Navigation implements NavigationPort {
   }) {
     return [
       NavigationItem(
-        glyph: AppGlyphs.dashboard,
+        glyph: freeVpnShieldGlyph,
         label: PageLabel.dashboard,
         builder: (_) => const FreeVpnHomePage(),
       ),

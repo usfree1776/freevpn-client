@@ -399,3 +399,103 @@ class FreeVpnCountryCards extends ConsumerWidget {
     );
   }
 }
+
+/// Slim one-row country quick-connect chips for the home page:
+/// flag + country + line count, tap connects that country's fastest.
+class FreeVpnCountryChips extends ConsumerWidget {
+  const FreeVpnCountryChips({
+    super.key,
+    required this.entries,
+    required this.currentNode,
+  });
+
+  final List<FreeVpnNodeEntry> entries;
+  final String? currentNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ping = ref.watch(tcpPingProvider);
+    final usable = entries.where((e) => !e.locked).toList();
+    final groups = freeVpnGroupByCountry(usable, ping.results);
+    if (groups.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final currentCode = currentNode == null
+        ? ''
+        : freeVpnCountryOf(currentNode!).code;
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: groups.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final (country, nodes) = groups[index];
+          final selected = country.code == currentCode;
+          final foreground = selected
+              ? FreeVpnPalette.accent
+              : FreeVpnPalette.ink;
+          return DecoratedBox(
+            decoration: ShapeDecoration(
+              color: selected
+                  ? FreeVpnPalette.emeraldPill
+                  : FreeVpnPalette.card,
+              shape: AppShape.full.copyWith(
+                side: BorderSide(
+                  color: selected
+                      ? FreeVpnPalette.accent
+                      : FreeVpnPalette.border,
+                  width: selected ? 1.4 : 1,
+                ),
+              ),
+            ),
+            child: PressSurface(
+              fill: const Color(0x00000000),
+              shape: AppShape.full,
+              inkColor: FreeVpnPalette.accent,
+              foreground: foreground,
+              selected: selected,
+              onPressed: () => unawaited(
+                ref
+                    .read(freeVpnControllerProvider.notifier)
+                    .connectCountry(country.code),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 7,
+                children: [
+                  EmojiText(
+                    country.flag,
+                    style: const TextStyle(fontSize: 17, height: 1),
+                  ),
+                  Text(
+                    country.name,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTextStyle.subheadline
+                        .of(context, emphasized: true)
+                        .copyWith(color: foreground),
+                  ),
+                  Text(
+                    '${nodes.length} 条',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(
+                          color: selected
+                              ? FreeVpnPalette.accent
+                              : FreeVpnPalette.inkMuted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

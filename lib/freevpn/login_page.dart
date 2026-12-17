@@ -21,6 +21,7 @@ class FreeVpnGate extends ConsumerWidget {
     );
     return switch (status) {
       FreeVpnAuthStatus.unknown => const Scaffold(
+        backgroundColor: FreeVpnPalette.bg,
         title: freeVpnAppName,
         body: Center(child: ActivityIndicator()),
       ),
@@ -102,6 +103,7 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
     final state = ref.watch(freeVpnControllerProvider);
     final error = _error ?? state.message;
     return Scaffold(
+      backgroundColor: FreeVpnPalette.bg,
       title: freeVpnAppName,
       body: Stack(
         children: [

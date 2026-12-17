@@ -122,6 +122,7 @@ class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
     final todayDown = state.traffic.todayDown;
     final error = _error ?? state.message;
     return Scaffold(
+      backgroundColor: FreeVpnPalette.bg,
       title: '我的',
       body: FreeVpnPageBody(
         children: [

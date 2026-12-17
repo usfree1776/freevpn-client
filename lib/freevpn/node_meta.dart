@@ -299,7 +299,11 @@ List<(FreeVpnCountry, List<FreeVpnNodeEntry>)> freeVpnGroupByCountry(
   groups.sort((a, b) {
     final da = bestDelay(a.$2);
     final db = bestDelay(b.$2);
-    return da != db ? da.compareTo(db) : a.$1.name.compareTo(b.$1.name);
+    if (da != db) {
+      return da.compareTo(db);
+    }
+    final byCount = b.$2.length.compareTo(a.$2.length);
+    return byCount != 0 ? byCount : a.$1.name.compareTo(b.$1.name);
   });
   return groups;
 }
@@ -406,4 +410,14 @@ String freeVpnPoolCaption({
     }
   }
   return (available: available, total: usable.length, tested: tested);
+}
+
+/// Selected-node title: the cleaned node name alone when it already
+/// carries the country (美国线路42), otherwise country + name.
+String freeVpnNodeTitle(String nodeName, FreeVpnCountry country) {
+  final display = displayNodeName(nodeName);
+  if (country.name.isEmpty || display.contains(country.name)) {
+    return display;
+  }
+  return '${country.name} · $display';
 }

@@ -27,14 +27,32 @@ class FreeVpnGlobe extends StatefulWidget {
 }
 
 class _FreeVpnGlobeState extends State<FreeVpnGlobe>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _spin = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 48),
   )..repeat();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_spin.isAnimating) {
+        _spin.repeat();
+      }
+    } else {
+      _spin.stop();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _spin.dispose();
     super.dispose();
   }
@@ -43,16 +61,18 @@ class _FreeVpnGlobeState extends State<FreeVpnGlobe>
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: widget.size,
-      child: AnimatedBuilder(
-        animation: _spin,
-        builder: (context, _) => CustomPaint(
-          painter: _GlobePainter(
-            countryCodes: widget.countryCodes,
-            selectedCode: widget.selectedCode,
-            active: widget.active,
-            phase: _spin.value,
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _spin,
+          builder: (context, _) => CustomPaint(
+            painter: _GlobePainter(
+              countryCodes: widget.countryCodes,
+              selectedCode: widget.selectedCode,
+              active: widget.active,
+              phase: (_spin.value * 576).floor() / 576,
+            ),
+            size: Size.infinite,
           ),
-          size: Size.infinite,
         ),
       ),
     );
@@ -138,12 +158,12 @@ class _GlobePainter extends CustomPainter {
       return;
     }
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) * 0.40;
+    final radius = math.min(size.width, size.height) * 0.44;
     final baseAlpha = active ? 1.0 : 0.45;
     final line = Paint()
-      ..color = FreeVpnPalette.accent.withValues(alpha: 0.16 * baseAlpha)
+      ..color = FreeVpnPalette.accent.withValues(alpha: 0.30 * baseAlpha)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
+      ..strokeWidth = 1.2;
 
     canvas.drawCircle(
       center,
@@ -151,7 +171,7 @@ class _GlobePainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            FreeVpnPalette.accent.withValues(alpha: 0.10 * baseAlpha),
+            FreeVpnPalette.accent.withValues(alpha: 0.16 * baseAlpha),
             const Color(0x00000000),
           ],
         ).createShader(Rect.fromCircle(center: center, radius: radius * 1.18)),
@@ -189,7 +209,7 @@ class _GlobePainter extends CustomPainter {
         ),
         Paint()
           ..color = FreeVpnPalette.accent.withValues(
-            alpha: (front ? 0.20 : 0.07) * baseAlpha,
+            alpha: (front ? 0.36 : 0.12) * baseAlpha,
           )
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1,
@@ -221,9 +241,9 @@ class _GlobePainter extends CustomPainter {
         canvas.drawPath(
           arc,
           Paint()
-            ..color = FreeVpnPalette.accent.withValues(alpha: 0.38 * baseAlpha)
+            ..color = FreeVpnPalette.accent.withValues(alpha: 0.55 * baseAlpha)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
+            ..strokeWidth = 1.6,
         );
       }
     }
@@ -232,15 +252,15 @@ class _GlobePainter extends CustomPainter {
       final pulse = active ? 0.5 + 0.5 * math.sin(phase * math.pi * 16) : 0.0;
       canvas.drawCircle(
         entry.value,
-        (isSelected ? 13 : 8) + pulse * 4,
+        (isSelected ? 16 : 10) + pulse * 5,
         Paint()
           ..color = FreeVpnPalette.accent.withValues(
-            alpha: (isSelected ? 0.24 : 0.14) * baseAlpha,
+            alpha: (isSelected ? 0.32 : 0.20) * baseAlpha,
           ),
       );
       canvas.drawCircle(
         entry.value,
-        isSelected ? 4.6 : 3.2,
+        isSelected ? 5.6 : 4.0,
         Paint()
           ..color = FreeVpnPalette.accentLight.withValues(alpha: baseAlpha),
       );
@@ -290,7 +310,7 @@ class _GlobePainter extends CustomPainter {
     canvas.rotate(-0.32);
     canvas.translate(-center.dx, -center.dy);
     final paint = Paint()
-      ..color = FreeVpnPalette.accent.withValues(alpha: 0.20 * baseAlpha)
+      ..color = FreeVpnPalette.accent.withValues(alpha: 0.32 * baseAlpha)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1;
     const dashes = 42;
