@@ -31,10 +31,10 @@ void main() {
 
   test('delay colours band fast to timeout, muted when unknown', () {
     expect(freeVpnDelayColor(66), FreeVpnPalette.accentDeep);
-    expect(freeVpnDelayColor(200), const Color(0xFF8A6D00));
-    expect(freeVpnDelayColor(450), const Color(0xFFB3540A));
-    expect(freeVpnDelayColor(900), const Color(0xFFB3261E));
-    expect(freeVpnDelayColor(null, tested: true), const Color(0xFFB3261E));
+    expect(freeVpnDelayColor(200), FreeVpnPalette.amber);
+    expect(freeVpnDelayColor(450), const Color(0xFFFB923C));
+    expect(freeVpnDelayColor(900), const Color(0xFFF87171));
+    expect(freeVpnDelayColor(null, tested: true), const Color(0xFFF87171));
     expect(freeVpnDelayColor(null), FreeVpnPalette.inkMuted);
   });
 }

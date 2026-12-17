@@ -13,7 +13,10 @@ const freeVpnLegacySmartGroup = '智能线路';
 /// Display-only cleanup for node names from older cached profiles, whose
 /// names still carry the source branding the backend no longer sends.
 String displayNodeName(String name) {
-  var result = name.replaceAll('官方优选', '线路');
+  var result = String.fromCharCodes(
+    name.runes.where((rune) => rune < 0x1F1E6 || rune > 0x1F1FF),
+  );
+  result = result.replaceAll('官方优选', '线路');
   result = result.replaceAll(
     RegExp(r'(?<![A-Za-z])CF(?![A-Za-z])', caseSensitive: false),
     '',

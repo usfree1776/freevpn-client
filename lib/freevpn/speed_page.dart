@@ -245,7 +245,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                   children: [
                     const DecoratedBox(
                       decoration: ShapeDecoration(
-                        gradient: FreeVpnPalette.accentGradient,
+                        color: FreeVpnPalette.emeraldPill,
                         shape: CircleBorder(),
                       ),
                       child: SizedBox.square(
@@ -254,7 +254,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                           child: GlyphIcon(
                             AppGlyphs.speed,
                             size: 29,
-                            color: Color(0xFFFFFFFF),
+                            color: FreeVpnPalette.accent,
                           ),
                         ),
                       ),
@@ -303,7 +303,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                                     ? '超时'
                                     : '— ms',
                             },
-                      color: FreeVpnPalette.accentDeep,
+                      color: FreeVpnPalette.accent,
                     ),
                     _ResultBox(
                       label: '下载',
@@ -312,7 +312,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                           : _downloadBps == null
                           ? '—'
                           : freeVpnFormatBitRate(_downloadBps!),
-                      color: FreeVpnPalette.cyan,
+                      color: FreeVpnPalette.accent,
                     ),
                     _ResultBox(
                       label: '上传',
@@ -321,7 +321,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                           : _uploadBps == null
                           ? '—'
                           : freeVpnFormatBitRate(_uploadBps!),
-                      color: FreeVpnPalette.pink,
+                      color: FreeVpnPalette.amber,
                     ),
                   ],
                 ),
@@ -350,11 +350,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                         .of(context)
                         .copyWith(color: FreeVpnPalette.inkMuted),
                   ),
-                  FreeVpnGradientButton(
-                    label: '取消测速',
-                    pink: true,
-                    onPressed: _cancel,
-                  ),
+                  FreeVpnGradientButton(label: '取消测速', onPressed: _cancel),
                 ] else ...[
                   Text(
                     phaseLabel,
@@ -406,7 +402,7 @@ class _FreeVpnSpeedPageState extends ConsumerState<FreeVpnSpeedPage> {
                             .of(context, emphasized: true)
                             .copyWith(
                               color: index == 0
-                                  ? FreeVpnPalette.pink
+                                  ? FreeVpnPalette.accent
                                   : FreeVpnPalette.inkMuted,
                             ),
                       ),
@@ -450,7 +446,7 @@ class _ResultBox extends StatelessWidget {
     return Expanded(
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: FreeVpnPalette.bg,
+          color: FreeVpnPalette.track,
           shape: AppShape.xl.copyWith(
             side: const BorderSide(color: FreeVpnPalette.border),
           ),
@@ -499,7 +495,7 @@ class _ProgressBar extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const ColoredBox(color: FreeVpnPalette.mintSoft),
+            const ColoredBox(color: FreeVpnPalette.cardDeep),
             FractionallySizedBox(
               alignment: Alignment.centerLeft,
               widthFactor: (value ?? 0.35).clamp(0.0, 1.0),

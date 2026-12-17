@@ -125,6 +125,7 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
     final running = ref.watch(isStartProvider);
     final total = ref.watch(totalTrafficProvider);
     final runTime = ref.watch(runTimeProvider);
+    final ping = ref.watch(tcpPingProvider);
     final mode = ref.watch(
       patchClashConfigProvider.select((config) => config.mode),
     );
@@ -149,20 +150,30 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
       currentNode = null;
     }
     final controller = ref.read(freeVpnControllerProvider.notifier);
+    final entries = controller.nodeEntries();
     final downSpeed = running ? _displayDown : 0.0;
     final upSpeed = running ? _displayUp : 0.0;
     final showAd = !state.isPremium && state.ads.isNotEmpty;
     final country = currentNode == null
         ? const FreeVpnCountry('', '其他地区')
         : freeVpnCountryOf(currentNode);
+    final health = freeVpnPoolHealth(entries, ping.results);
+    final delayMs = currentNode == null ? null : ping.results[currentNode];
+    final currentEntry = entries
+        .where((e) => e.name == currentNode)
+        .firstOrNull;
     return Scaffold(
       titleWidget: const FreeVpnLogo(),
       actions: [
         FreeVpnPill(
           label: state.isPremium ? '会员' : '升级会员',
           glyph: freeVpnCrownGlyph,
-          fill: FreeVpnPalette.pinkSoft,
-          foreground: FreeVpnPalette.pinkDeep,
+          fill: state.isPremium
+              ? FreeVpnPalette.emeraldPill
+              : FreeVpnPalette.accent,
+          foreground: state.isPremium
+              ? FreeVpnPalette.accent
+              : FreeVpnPalette.onAccent,
           onPressed: () => _toPage(PageLabel.tools),
         ),
         const SizedBox(width: 6),
@@ -170,31 +181,72 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
           button: true,
           label: '隐私保护',
           child: PressSurface(
-            fill: FreeVpnPalette.mintSoft,
-            shape: const CircleBorder(),
-            inkColor: FreeVpnPalette.accentDeep,
-            foreground: FreeVpnPalette.accentDeep,
+            fill: FreeVpnPalette.card,
+            shape: const CircleBorder(
+              side: BorderSide(color: FreeVpnPalette.border),
+            ),
+            inkColor: FreeVpnPalette.accent,
+            foreground: FreeVpnPalette.accent,
             onPressed: () => _toPage(PageLabel.tools),
             padding: const EdgeInsets.all(8),
             child: const GlyphIcon(
               freeVpnShieldGlyph,
               size: 20,
-              color: FreeVpnPalette.accentDeep,
+              color: FreeVpnPalette.accent,
             ),
           ),
         ),
       ],
       body: FreeVpnPageBody(
-        background: FreeVpnWorldMap(
-          countryCode: country.code,
-          active: running && !_disconnecting,
-        ),
         children: [
           if (state.hasPendingConfig) const _NoticeBanner('有新配置，将在下次连接时生效'),
           if (state.usingCachedConfig)
             const _NoticeBanner('服务器暂时连不上，已使用本地缓存线路'),
           if (state.message != null && state.message!.isNotEmpty)
             _NoticeBanner(state.message!),
+          FreeVpnSegmented<FreeVpnPoolMode>(
+            segments: const [
+              (FreeVpnPoolMode.smart, '智能'),
+              (FreeVpnPoolMode.free, '免费池'),
+              (FreeVpnPoolMode.premium, '会员池'),
+              (FreeVpnPoolMode.favorites, '收藏池'),
+            ],
+            value: state.poolMode,
+            onChanged: (pool) => unawaited(controller.setPoolMode(pool)),
+          ),
+          Text(
+            freeVpnPoolCaption(
+              entries: entries,
+              mode: state.poolMode,
+              favorites: state.favorites,
+              isPremiumUser: state.isPremium,
+            ),
+            textAlign: TextAlign.center,
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: FreeVpnPalette.inkMuted),
+          ),
+          Center(
+            child: FreeVpnGlobe(
+              countryCodes: {
+                for (final entry in entries)
+                  if (!entry.locked && entry.country.code.isNotEmpty)
+                    entry.country.code,
+              },
+              selectedCode: country.code,
+              active: running && !_disconnecting,
+              size: 238,
+            ),
+          ),
+          _GlanceStrip(
+            running: running && !_disconnecting,
+            busy: state.busy,
+            country: country,
+            delayMs: delayMs,
+            delayTested:
+                currentNode != null && ping.results.containsKey(currentNode),
+            health: health,
+          ),
           _StatusBlock(
             running: running,
             busy: state.busy,
@@ -208,11 +260,36 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
             disconnecting: _disconnecting,
             onToggle: state.busy ? null : () => _toggle(running),
           ),
-          _LocationCard(
-            currentNode: currentNode,
-            country: country,
-            manual: state.selectionMode == FreeVpnSelectionMode.manual,
-            onTap: () => _toPage(PageLabel.proxies),
+          Row(
+            spacing: 10,
+            children: [
+              _StatCard(
+                label: '延迟',
+                value: currentNode == null
+                    ? '—'
+                    : delayMs != null
+                    ? '$delayMs ms'
+                    : ping.results.containsKey(currentNode)
+                    ? '超时'
+                    : '未测速',
+                color: freeVpnDelayColor(
+                  delayMs,
+                  tested:
+                      currentNode != null &&
+                      ping.results.containsKey(currentNode),
+                ),
+              ),
+              _StatCard(
+                label: '下载',
+                value: freeVpnFormatBitRate(downSpeed),
+                color: FreeVpnPalette.accent,
+              ),
+              _StatCard(
+                label: '本会话',
+                value: freeVpnFormatBytes(total.down + total.up),
+                color: FreeVpnPalette.ink,
+              ),
+            ],
           ),
           _ThroughputCard(
             downSpeed: downSpeed,
@@ -222,13 +299,23 @@ class _FreeVpnHomePageState extends ConsumerState<FreeVpnHomePage> {
             downloadSamples: running ? _downloadSamples : const [],
             uploadSamples: running ? _uploadSamples : const [],
           ),
+          _SelectedNodeCard(
+            currentNode: currentNode,
+            country: country,
+            manual: state.selectionMode == FreeVpnSelectionMode.manual,
+            isPremiumNode: currentEntry?.isPremium ?? false,
+            onTap: () => _toPage(PageLabel.proxies),
+          ),
+          const FreeVpnSectionTitle('按国家连接'),
+          FreeVpnCountryCards(entries: entries, currentNode: currentNode),
           Row(
             spacing: 10,
             children: [
               Expanded(
-                child: ConnectedButtonBar<bool>(
+                child: FreeVpnSegmented<bool>(
                   segments: const [(false, '智能路由'), (true, '代理全局')],
                   value: mode == Mode.global,
+                  compact: true,
                   onChanged: (global) =>
                       unawaited(controller.setGlobalMode(global)),
                 ),
@@ -258,9 +345,11 @@ class _NoticeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const ShapeDecoration(
-        color: FreeVpnPalette.mintSoft,
-        shape: AppShape.xl,
+      decoration: ShapeDecoration(
+        color: FreeVpnPalette.amberSoft,
+        shape: AppShape.all(12).copyWith(
+          side: BorderSide(color: FreeVpnPalette.amber.withValues(alpha: 0.4)),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -268,8 +357,115 @@ class _NoticeBanner extends StatelessWidget {
           message,
           style: AppTextStyle.footnote
               .of(context)
-              .copyWith(color: FreeVpnPalette.ink),
+              .copyWith(color: FreeVpnPalette.amber),
         ),
+      ),
+    );
+  }
+}
+
+/// At-a-glance strip under the globe: status / exit country /
+/// delay / pool health, all from real state and ping results.
+class _GlanceStrip extends StatelessWidget {
+  const _GlanceStrip({
+    required this.running,
+    required this.busy,
+    required this.country,
+    required this.delayMs,
+    required this.delayTested,
+    required this.health,
+  });
+
+  final bool running;
+  final bool busy;
+  final FreeVpnCountry country;
+  final int? delayMs;
+  final bool delayTested;
+  final ({int available, int total, int tested}) health;
+
+  @override
+  Widget build(BuildContext context) {
+    final healthText = health.total == 0
+        ? '暂无线路'
+        : health.tested == 0
+        ? '共 ${health.total} 条 · 待测速'
+        : '${health.available}/${health.total} 可用';
+    return FreeVpnCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        spacing: 8,
+        children: [
+          _GlanceItem(
+            label: '连接状态',
+            value: running ? '已保护' : (busy ? '连接中' : '未连接'),
+            color: running ? FreeVpnPalette.accent : FreeVpnPalette.inkMuted,
+          ),
+          _GlanceItem(
+            label: '当前出口',
+            value: country.code.isEmpty
+                ? country.name
+                : '${country.flag} ${country.name}',
+            color: FreeVpnPalette.ink,
+          ),
+          _GlanceItem(
+            label: '延迟',
+            value: delayMs != null
+                ? '$delayMs ms'
+                : delayTested
+                ? '超时'
+                : '未测速',
+            color: freeVpnDelayColor(delayMs, tested: delayTested),
+          ),
+          _GlanceItem(
+            label: '池子健康度',
+            value: healthText,
+            color: FreeVpnPalette.ink,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlanceItem extends StatelessWidget {
+  const _GlanceItem({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        spacing: 3,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: FreeVpnPalette.inkMuted),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: EmojiText(
+              value,
+              maxLines: 1,
+              style: AppTextStyle.subheadline
+                  .of(context, emphasized: true)
+                  .copyWith(
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -300,62 +496,55 @@ class _StatusBlock extends StatelessWidget {
         : running
         ? '已保护'
         : '未连接';
-    final subtitle = active && currentNode != null
-        ? '通过 ${displayNodeName(currentNode!)} 保护中'
+    final caption = active && currentNode != null
+        ? '正通过 ${displayNodeName(currentNode!)} 加密传输'
         : active
         ? '网络已加密，安心使用'
-        : '尚未连接，点下方按钮即可连接';
+        : '点下方按钮，一键加密连接';
     return Column(
-      spacing: 8,
+      spacing: 6,
       children: [
-        FreeVpnPill(
-          label: active ? '加密连接中' : '未加密',
-          glyph: freeVpnShieldGlyph,
-          fill: active ? FreeVpnPalette.mintSoft : FreeVpnPalette.pinkSoft,
-          foreground: active
-              ? FreeVpnPalette.accentDeep
-              : FreeVpnPalette.pinkDeep,
-        ),
-        Text(
-          status,
-          style: AppTextStyle.largeTitle
-              .of(context, emphasized: true)
-              .copyWith(
-                color: active ? FreeVpnPalette.accentDeep : FreeVpnPalette.ink,
-                fontSize: 36,
-              ),
-        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 8,
+          spacing: 9,
           children: [
             DecoratedBox(
               decoration: ShapeDecoration(
-                color: FreeVpnPalette.card,
-                shape: AppShape.full.copyWith(
-                  side: const BorderSide(color: FreeVpnPalette.border),
-                ),
+                color: active
+                    ? FreeVpnPalette.accent
+                    : FreeVpnPalette.mutedFillDeep,
+                shape: const CircleBorder(),
+                shadows: active
+                    ? [
+                        BoxShadow(
+                          color: FreeVpnPalette.accent.withValues(alpha: 0.6),
+                          blurRadius: 10,
+                        ),
+                      ]
+                    : null,
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                child: Text(
-                  running ? freeVpnFormatDuration(runTime) : '00:00:00',
-                  style: AppTextStyle.callout
-                      .of(context, emphasized: true)
-                      .copyWith(
-                        color: FreeVpnPalette.ink,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                ),
-              ),
+              child: const SizedBox.square(dimension: 10),
             ),
+            Text(
+              status,
+              style: AppTextStyle.largeTitle
+                  .of(context, emphasized: true)
+                  .copyWith(color: FreeVpnPalette.ink, fontSize: 34),
+            ),
+            if (running)
+              Text(
+                freeVpnFormatDuration(runTime),
+                style: AppTextStyle.callout
+                    .of(context, emphasized: true)
+                    .copyWith(
+                      color: FreeVpnPalette.accent,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+              ),
           ],
         ),
         EmojiText(
-          subtitle,
+          caption,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTextStyle.subheadline
@@ -389,72 +578,85 @@ class _PowerButton extends StatelessWidget {
         : running
         ? '断开'
         : '连接';
-    final glow = running ? FreeVpnPalette.accent : FreeVpnPalette.mutedFill;
     return Center(
       child: SizedBox.square(
-        dimension: 152,
+        dimension: 168,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            for (final (diameter, alpha) in [
-              (152.0, 0.10),
-              (132.0, 0.14),
-              (114.0, 0.18),
-            ])
-              DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: glow.withValues(alpha: alpha),
-                  shape: const CircleBorder(),
-                ),
-                child: SizedBox.square(dimension: diameter),
-              ),
             DecoratedBox(
               decoration: ShapeDecoration(
-                color: FreeVpnPalette.card,
+                shape: CircleBorder(
+                  side: BorderSide(
+                    color: running
+                        ? FreeVpnPalette.accent.withValues(alpha: 0.55)
+                        : FreeVpnPalette.border,
+                    width: 1.4,
+                  ),
+                ),
+              ),
+              child: const SizedBox.square(dimension: 166),
+            ),
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: CircleBorder(
+                  side: BorderSide(
+                    color: running
+                        ? FreeVpnPalette.accent.withValues(alpha: 0.3)
+                        : FreeVpnPalette.border.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+              child: const SizedBox.square(dimension: 148),
+            ),
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                color: const Color(0xFF151B18),
                 shape: CircleBorder(
                   side: BorderSide(
                     color: running
                         ? FreeVpnPalette.accent
-                        : FreeVpnPalette.border,
-                    width: 2,
+                        : FreeVpnPalette.mutedFill,
+                    width: running ? 2 : 1.2,
                   ),
                 ),
-                shadows: [
-                  BoxShadow(
-                    color: glow.withValues(alpha: 0.45),
-                    blurRadius: 32,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
+                shadows: running
+                    ? [
+                        BoxShadow(
+                          color: FreeVpnPalette.accent.withValues(alpha: 0.45),
+                          blurRadius: 36,
+                        ),
+                      ]
+                    : null,
               ),
-              child: const SizedBox.square(dimension: 118),
+              child: const SizedBox.square(dimension: 128),
             ),
             SizedBox.square(
-              dimension: 132,
+              dimension: 140,
               child: PressSurface(
                 fill: const Color(0x00000000),
                 shape: const CircleBorder(),
                 inkColor: FreeVpnPalette.accent,
-                foreground: FreeVpnPalette.accentDeep,
+                foreground: FreeVpnPalette.accent,
                 onPressed: onToggle,
                 child: Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
+                    spacing: 5,
                     children: [
                       if (busy)
                         const ActivityIndicator(
-                          size: 40,
+                          size: 42,
                           color: FreeVpnPalette.accent,
                           semanticLabel: '处理中',
                         )
                       else
                         GlyphIcon(
                           freeVpnPowerGlyph,
-                          size: 46,
+                          size: 50,
                           color: running
                               ? FreeVpnPalette.accent
-                              : FreeVpnPalette.mutedFillDeep,
+                              : FreeVpnPalette.inkMuted,
                         ),
                       Text(
                         label,
@@ -462,7 +664,7 @@ class _PowerButton extends StatelessWidget {
                             .of(context, emphasized: true)
                             .copyWith(
                               color: running
-                                  ? FreeVpnPalette.accentDeep
+                                  ? FreeVpnPalette.accent
                                   : FreeVpnPalette.inkMuted,
                             ),
                       ),
@@ -478,51 +680,106 @@ class _PowerButton extends StatelessWidget {
   }
 }
 
-class _LocationCard extends StatelessWidget {
-  const _LocationCard({
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: FreeVpnCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: FreeVpnPalette.inkMuted),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                style: AppTextStyle.title3
+                    .of(context, emphasized: true)
+                    .copyWith(
+                      color: color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectedNodeCard extends StatelessWidget {
+  const _SelectedNodeCard({
     required this.currentNode,
     required this.country,
     required this.manual,
+    required this.isPremiumNode,
     required this.onTap,
   });
 
   final String? currentNode;
   final FreeVpnCountry country;
   final bool manual;
+  final bool isPremiumNode;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final title = currentNode == null
+        ? '自动选择最快节点'
+        : '${country.name} · ${displayNodeName(currentNode!)}';
     return FreeVpnCard(
-      padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
       onPressed: onTap,
       child: Row(
-        spacing: 14,
+        spacing: 12,
         children: [
-          FreeVpnFlagBadge(country: country, size: 50),
+          FreeVpnCodeAvatar(country: country, size: 46),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
+              spacing: 3,
               children: [
-                Text(
-                  '已选地点',
-                  style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: FreeVpnPalette.inkMuted),
+                Row(
+                  spacing: 7,
+                  children: [
+                    Flexible(
+                      child: EmojiText(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.headline
+                            .of(context, emphasized: true)
+                            .copyWith(color: FreeVpnPalette.ink),
+                      ),
+                    ),
+                    FreeVpnPill(label: isPremiumNode ? '会员' : '免费'),
+                  ],
                 ),
-                EmojiText(
-                  currentNode == null
-                      ? '自动选择最快节点'
-                      : displayNodeName(currentNode!),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.headline
-                      .of(context, emphasized: true)
-                      .copyWith(color: FreeVpnPalette.ink),
-                ),
                 Text(
-                  manual ? '手动选择' : '智能选择 · 最快线路',
+                  manual ? '手动选择 · 点按更换节点' : '智能选择 · 最快线路 · 点按更换节点',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.footnote
@@ -536,7 +793,7 @@ class _LocationCard extends StatelessWidget {
             FreeVpnDelayText(proxyName: currentNode!)
           else
             Text(
-              '— ms',
+              '未测速',
               style: AppTextStyle.subheadline
                   .of(context, emphasized: true)
                   .copyWith(color: FreeVpnPalette.inkMuted),
@@ -572,46 +829,43 @@ class _ThroughputCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FreeVpnCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
+        spacing: 8,
         children: [
           Row(
             spacing: 12,
             children: [
               Expanded(
                 child: _SpeedValue(
-                  glyph: AppGlyphs.arrowDown,
-                  label: '下载',
+                  label: '↓ 下载',
                   value: freeVpnFormatBitRate(downSpeed),
-                  color: FreeVpnPalette.cyan,
+                  color: FreeVpnPalette.accent,
                 ),
               ),
               Expanded(
                 child: _SpeedValue(
-                  glyph: AppGlyphs.arrowUp,
-                  label: '上传',
+                  label: '↑ 上传',
                   value: freeVpnFormatBitRate(upSpeed),
-                  color: FreeVpnPalette.pink,
+                  color: FreeVpnPalette.amber,
                 ),
               ),
             ],
           ),
           SizedBox(
-            height: 56,
+            height: 52,
             child: CustomPaint(
               painter: _DualLinePainter(downloadSamples, uploadSamples),
               size: Size.infinite,
             ),
           ),
-          const _Legend(),
           Row(
             spacing: 8,
             children: [
               Expanded(
                 child: Text(
-                  '下载 ${freeVpnFormatBytes(sessionDown)}',
+                  '本会话下载 ${freeVpnFormatBytes(sessionDown)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.footnote
@@ -624,22 +878,10 @@ class _ThroughputCard extends StatelessWidget {
                   '上传 ${freeVpnFormatBytes(sessionUp)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
+                  textAlign: TextAlign.end,
                   style: AppTextStyle.footnote
                       .of(context)
                       .copyWith(color: FreeVpnPalette.inkMuted),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  '本次合计 ${freeVpnFormatBytes(sessionDown + sessionUp)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: AppTextStyle.footnote
-                      .of(context, emphasized: true)
-                      .copyWith(color: FreeVpnPalette.ink),
                 ),
               ),
             ],
@@ -652,13 +894,11 @@ class _ThroughputCard extends StatelessWidget {
 
 class _SpeedValue extends StatelessWidget {
   const _SpeedValue({
-    required this.glyph,
     required this.label,
     required this.value,
     required this.color,
   });
 
-  final Glyph glyph;
   final String label;
   final String value;
   final Color color;
@@ -667,19 +907,13 @@ class _SpeedValue extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 3,
+      spacing: 2,
       children: [
-        Row(
-          spacing: 5,
-          children: [
-            GlyphIcon(glyph, size: 16, color: color),
-            Text(
-              label,
-              style: AppTextStyle.footnote
-                  .of(context, emphasized: true)
-                  .copyWith(color: FreeVpnPalette.inkMuted),
-            ),
-          ],
+        Text(
+          label,
+          style: AppTextStyle.footnote
+              .of(context, emphasized: true)
+              .copyWith(color: color),
         ),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -690,53 +924,12 @@ class _SpeedValue extends StatelessWidget {
             softWrap: false,
             style: AppTextStyle.title2
                 .of(context, emphasized: true)
-                .copyWith(color: FreeVpnPalette.ink),
+                .copyWith(
+                  color: FreeVpnPalette.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _Legend extends StatelessWidget {
-  const _Legend();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget item(Color color, String label) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 5,
-        children: [
-          DecoratedBox(
-            decoration: ShapeDecoration(color: color, shape: AppShape.full),
-            child: const SizedBox(width: 16, height: 3),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: AppTextStyle.footnote
-                .of(context)
-                .copyWith(color: FreeVpnPalette.inkMuted),
-          ),
-        ],
-      );
-    }
-
-    return Row(
-      spacing: 12,
-      children: [
-        Text(
-          '实时流量',
-          maxLines: 1,
-          softWrap: false,
-          style: AppTextStyle.footnote
-              .of(context, emphasized: true)
-              .copyWith(color: FreeVpnPalette.ink),
-        ),
-        item(FreeVpnPalette.cyan, '↓下载'),
-        item(FreeVpnPalette.pink, '↑上传'),
       ],
     );
   }
@@ -751,7 +944,7 @@ class _DualLinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final gridPaint = Paint()
-      ..color = FreeVpnPalette.border.withValues(alpha: 0.55)
+      ..color = FreeVpnPalette.border.withValues(alpha: 0.7)
       ..strokeWidth = 1;
     for (var i = 1; i <= 3; i++) {
       final y = size.height * i / 4;
@@ -764,8 +957,8 @@ class _DualLinePainter extends CustomPainter {
         upload.fold<double>(0, math.max),
       ),
     );
-    _line(canvas, size, download, peak, FreeVpnPalette.cyan, fill: true);
-    _line(canvas, size, upload, peak, FreeVpnPalette.pink, fill: false);
+    _line(canvas, size, download, peak, FreeVpnPalette.accent, fill: true);
+    _line(canvas, size, upload, peak, FreeVpnPalette.amber, fill: false);
   }
 
   void _line(
@@ -809,8 +1002,8 @@ class _DualLinePainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              color.withValues(alpha: 0.28),
-              color.withValues(alpha: 0.03),
+              color.withValues(alpha: 0.26),
+              color.withValues(alpha: 0.02),
             ],
           ).createShader(Offset.zero & size),
       );
@@ -820,11 +1013,11 @@ class _DualLinePainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
+        ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(points.last, 3.5, Paint()..color = color);
+    canvas.drawCircle(points.last, 3.4, Paint()..color = color);
   }
 
   @override
@@ -852,7 +1045,7 @@ class _AdBanner extends StatelessWidget {
         children: [
           if (ad.imageUrl.isNotEmpty)
             ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(AppCorner.md),
+              borderRadius: BorderRadius.circular(8),
               child: Image.network(
                 ad.imageUrl,
                 width: 64,
@@ -863,9 +1056,9 @@ class _AdBanner extends StatelessWidget {
               ),
             ),
           DecoratedBox(
-            decoration: const ShapeDecoration(
-              color: FreeVpnPalette.mintSoft,
-              shape: AppShape.sm,
+            decoration: ShapeDecoration(
+              color: FreeVpnPalette.cardDeep,
+              shape: AppShape.all(6),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

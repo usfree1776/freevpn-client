@@ -130,7 +130,7 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
                             DecoratedBox(
                               decoration: ShapeDecoration(
                                 color: FreeVpnPalette.accent.withValues(
-                                  alpha: 0.12,
+                                  alpha: 0.08,
                                 ),
                                 shape: const CircleBorder(),
                               ),
@@ -147,8 +147,12 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
                             ),
                             const DecoratedBox(
                               decoration: ShapeDecoration(
-                                gradient: FreeVpnPalette.accentGradient,
-                                shape: CircleBorder(),
+                                color: FreeVpnPalette.emeraldPill,
+                                shape: CircleBorder(
+                                  side: BorderSide(
+                                    color: FreeVpnPalette.accent,
+                                  ),
+                                ),
                               ),
                               child: SizedBox.square(
                                 dimension: 100,
@@ -156,7 +160,7 @@ class _FreeVpnLoginPageState extends ConsumerState<FreeVpnLoginPage> {
                                   child: GlyphIcon(
                                     freeVpnShieldGlyph,
                                     size: 46,
-                                    color: Color(0xFFFFFFFF),
+                                    color: FreeVpnPalette.accent,
                                   ),
                                 ),
                               ),

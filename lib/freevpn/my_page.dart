@@ -135,11 +135,9 @@ class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
                   spacing: 14,
                   children: [
                     DecoratedBox(
-                      decoration: ShapeDecoration(
-                        gradient: state.isPremium
-                            ? FreeVpnPalette.pinkGradient
-                            : FreeVpnPalette.accentGradient,
-                        shape: const CircleBorder(),
+                      decoration: const ShapeDecoration(
+                        color: FreeVpnPalette.emeraldPill,
+                        shape: CircleBorder(),
                       ),
                       child: SizedBox.square(
                         dimension: 54,
@@ -149,7 +147,7 @@ class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
                                 ? freeVpnCrownGlyph
                                 : AppGlyphs.account,
                             size: 29,
-                            color: const Color(0xFFFFFFFF),
+                            color: FreeVpnPalette.accent,
                           ),
                         ),
                       ),
@@ -172,15 +170,7 @@ class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
                                       .copyWith(color: FreeVpnPalette.ink),
                                 ),
                               ),
-                              FreeVpnPill(
-                                label: state.isPremium ? '会员' : '免费',
-                                fill: state.isPremium
-                                    ? FreeVpnPalette.pinkSoft
-                                    : FreeVpnPalette.mintSoft,
-                                foreground: state.isPremium
-                                    ? FreeVpnPalette.pinkDeep
-                                    : FreeVpnPalette.accentDeep,
-                              ),
+                              FreeVpnPill(label: state.isPremium ? '会员' : '免费'),
                             ],
                           ),
                           Text(
@@ -231,7 +221,6 @@ class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
                   ),
                 FreeVpnGradientButton(
                   label: state.busy ? '处理中…' : '立即兑换',
-                  pink: !state.isPremium,
                   onPressed: state.busy ? null : () => unawaited(_redeem()),
                 ),
                 if (state.isGuest)
@@ -451,7 +440,7 @@ class _WebRtcNote extends StatelessWidget {
       children: [
         const DecoratedBox(
           decoration: ShapeDecoration(
-            color: FreeVpnPalette.mintSoft,
+            color: FreeVpnPalette.emeraldPill,
             shape: CircleBorder(),
           ),
           child: SizedBox.square(
@@ -460,7 +449,7 @@ class _WebRtcNote extends StatelessWidget {
               child: GlyphIcon(
                 AppGlyphs.checkCircle,
                 size: 18,
-                color: FreeVpnPalette.accentDeep,
+                color: FreeVpnPalette.accent,
               ),
             ),
           ),

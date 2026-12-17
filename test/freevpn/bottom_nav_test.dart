@@ -62,22 +62,22 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 800));
     for (final label in ['首页', '服务器', '测速', '我的']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
-    for (final label in ['智能路由', '代理全局', '实时流量', '已选地点', '连接']) {
+    for (final label in ['智能', '免费池', '会员池', '收藏池', '连接']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('86 ms'), findsWidgets);
     await tester.tap(find.text('测速').last);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 800));
     expect(container.read(currentPageLabelProvider), PageLabel.speedTest);
     await tester.tap(find.text('我的').last);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 800));
     expect(container.read(currentPageLabelProvider), PageLabel.tools);
     await tester.tap(find.text('首页').last);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 800));
     expect(container.read(currentPageLabelProvider), PageLabel.dashboard);
     expect(tester.takeException(), isNull);
   });

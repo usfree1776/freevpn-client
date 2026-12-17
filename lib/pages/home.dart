@@ -120,15 +120,15 @@ class _FreeVpnBottomNav extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 520),
             child: DecoratedBox(
               decoration: ShapeDecoration(
-                color: FreeVpnPalette.card,
+                color: const Color(0xE60D1210),
                 shape: AppShape.full.copyWith(
                   side: const BorderSide(color: FreeVpnPalette.border),
                 ),
-                shadows: [
+                shadows: const [
                   BoxShadow(
-                    color: FreeVpnPalette.accentDeep.withValues(alpha: 0.16),
+                    color: Color(0x66000000),
                     blurRadius: 24,
-                    offset: const Offset(0, 8),
+                    offset: Offset(0, 8),
                   ),
                 ],
               ),
@@ -170,7 +170,7 @@ class _FreeVpnNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = selected
-        ? const Color(0xFFFFFFFF)
+        ? FreeVpnPalette.accent
         : FreeVpnPalette.inkMuted;
     return Semantics(
       button: true,
@@ -182,7 +182,7 @@ class _FreeVpnNavItem extends StatelessWidget {
             const Positioned.fill(
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  gradient: FreeVpnPalette.pinkGradient,
+                  color: FreeVpnPalette.emeraldPill,
                   shape: AppShape.full,
                 ),
               ),

@@ -45,9 +45,7 @@ ThemeData watchAppTheme(WidgetRef ref, Brightness brightness) {
       locales: locales,
       fontFamily: fontFamily,
     ),
-    elevatedColorScheme: brightness == Brightness.dark
-        ? colorScheme.elevated
-        : null,
+    elevatedColorScheme: colorScheme.elevated,
   );
   _appThemes[brightness] = (inputs: inputs, theme: theme);
   return theme;
@@ -64,12 +62,10 @@ class ThemeManager extends ConsumerWidget {
     }
     return Consumer(
       builder: (context, ref, _) {
-        final brightness = ref.watch(currentBrightnessProvider);
-        final iconBrightness = brightness == Brightness.light
-            ? Brightness.dark
-            : Brightness.light;
+        ref.watch(currentBrightnessProvider);
+        const iconBrightness = Brightness.light;
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle(
+          value: const SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness: iconBrightness,
             systemNavigationBarIconBrightness: iconBrightness,

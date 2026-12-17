@@ -303,3 +303,107 @@ List<(FreeVpnCountry, List<FreeVpnNodeEntry>)> freeVpnGroupByCountry(
   });
   return groups;
 }
+
+/// Home pool mode: which candidate set auto-fastest picks from.
+enum FreeVpnPoolMode { smart, free, premium, favorites }
+
+extension FreeVpnPoolModeLabel on FreeVpnPoolMode {
+  String get label => switch (this) {
+    FreeVpnPoolMode.smart => '智能',
+    FreeVpnPoolMode.free => '免费池',
+    FreeVpnPoolMode.premium => '会员池',
+    FreeVpnPoolMode.favorites => '收藏池',
+  };
+
+  String get storageValue => name;
+
+  static FreeVpnPoolMode fromStorage(String? value) =>
+      FreeVpnPoolMode.values.firstWhere(
+        (mode) => mode.name == value,
+        orElse: () => FreeVpnPoolMode.smart,
+      );
+}
+
+/// Candidate node names for auto selection in [mode], plus whether
+/// the pool was empty/locked and selection fell back to all usable
+/// nodes. Locked premium nodes are never candidates.
+({List<String> names, bool fellBack}) freeVpnPoolCandidates({
+  required List<FreeVpnNodeEntry> entries,
+  required FreeVpnPoolMode mode,
+  required Set<String> favorites,
+  required bool isPremiumUser,
+}) {
+  final usable = [
+    for (final entry in entries)
+      if (!entry.locked) entry,
+  ];
+  final all = [for (final entry in usable) entry.name];
+  final picked = switch (mode) {
+    FreeVpnPoolMode.smart => all,
+    FreeVpnPoolMode.free => [
+      for (final entry in usable)
+        if (!entry.isPremium) entry.name,
+    ],
+    FreeVpnPoolMode.premium => [
+      for (final entry in usable)
+        if (entry.isPremium) entry.name,
+    ],
+    FreeVpnPoolMode.favorites => [
+      for (final entry in usable)
+        if (favorites.contains(entry.name)) entry.name,
+    ],
+  };
+  if (picked.isEmpty && all.isNotEmpty) {
+    return (names: all, fellBack: true);
+  }
+  return (names: picked, fellBack: false);
+}
+
+/// Honest one-line caption under the pool segmented control.
+String freeVpnPoolCaption({
+  required List<FreeVpnNodeEntry> entries,
+  required FreeVpnPoolMode mode,
+  required Set<String> favorites,
+  required bool isPremiumUser,
+}) {
+  final usable = entries.where((e) => !e.locked).toList();
+  final freeCount = usable.where((e) => !e.isPremium).length;
+  final premiumCount = usable.where((e) => e.isPremium).length;
+  final premiumShown = entries.where((e) => e.isPremium).length;
+  final favoriteCount = usable.where((e) => favorites.contains(e.name)).length;
+  return switch (mode) {
+    FreeVpnPoolMode.smart => '全部 ${usable.length} 条线路里自动选最快',
+    FreeVpnPoolMode.free =>
+      freeCount == 0 ? '暂无免费线路，将从全部线路里自动选最快' : '只在 $freeCount 条免费线路里自动选最快',
+    FreeVpnPoolMode.premium =>
+      premiumCount > 0
+          ? '只在 $premiumCount 条会员线路里自动选最快'
+          : premiumShown > 0 && !isPremiumUser
+          ? '会员线路需升级会员，暂从全部线路里自动选最快'
+          : '暂无会员线路，敬请期待，暂从全部线路里自动选最快',
+    FreeVpnPoolMode.favorites =>
+      favoriteCount == 0
+          ? '还没有收藏，暂从全部线路里自动选最快'
+          : '只在收藏的 $favoriteCount 条线路里自动选最快',
+  };
+}
+
+/// Pool health from the latest ping results: reachable / total over
+/// usable nodes. Untested nodes count in the total only.
+({int available, int total, int tested}) freeVpnPoolHealth(
+  List<FreeVpnNodeEntry> entries,
+  Map<String, int?> delays,
+) {
+  final usable = entries.where((e) => !e.locked).toList();
+  var available = 0;
+  var tested = 0;
+  for (final entry in usable) {
+    if (delays.containsKey(entry.name)) {
+      tested++;
+      if (delays[entry.name] != null) {
+        available++;
+      }
+    }
+  }
+  return (available: available, total: usable.length, tested: tested);
+}

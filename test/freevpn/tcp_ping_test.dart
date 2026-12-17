@@ -7,12 +7,12 @@ void main() {
   group('displayNodeName', () {
     test('strips legacy branding', () {
       expect(displayNodeName('CF官方优选3'), '线路3');
-      expect(displayNodeName('🇯🇵 CF官方优选 3'), '🇯🇵 线路 3');
+      expect(displayNodeName('🇯🇵 CF官方优选 3'), '线路 3');
       expect(displayNodeName('CF-日本'), '日本');
     });
 
     test('keeps current names and words containing CF', () {
-      expect(displayNodeName('🇯🇵 日本线路 3'), '🇯🇵 日本线路 3');
+      expect(displayNodeName('🇯🇵 日本线路 3'), '日本线路 3');
       expect(displayNodeName('SCF节点'), 'SCF节点');
     });
   });

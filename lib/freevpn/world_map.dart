@@ -4,9 +4,63 @@ import 'package:flutter/widgets.dart';
 
 import 'freevpn_theme.dart';
 
-/// Faint dotted world map drawn in code from simplified continent
-/// outlines; the current node's country gets a soft pulsing glow.
-class FreeVpnWorldMap extends StatefulWidget {
+/// Rotating holographic wireframe globe: faint lat/long lines, a
+/// dashed orbit ring, glowing dots at the countries that actually
+/// have nodes, and arcs converging on the selected country. Dim
+/// when disconnected, brighter with a pulse when connected.
+class FreeVpnGlobe extends StatefulWidget {
+  const FreeVpnGlobe({
+    super.key,
+    required this.countryCodes,
+    required this.selectedCode,
+    this.active = false,
+    this.size = 230,
+  });
+
+  final Set<String> countryCodes;
+  final String selectedCode;
+  final bool active;
+  final double size;
+
+  @override
+  State<FreeVpnGlobe> createState() => _FreeVpnGlobeState();
+}
+
+class _FreeVpnGlobeState extends State<FreeVpnGlobe>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 48),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: widget.size,
+      child: AnimatedBuilder(
+        animation: _spin,
+        builder: (context, _) => CustomPaint(
+          painter: _GlobePainter(
+            countryCodes: widget.countryCodes,
+            selectedCode: widget.selectedCode,
+            active: widget.active,
+            phase: _spin.value,
+          ),
+          size: Size.infinite,
+        ),
+      ),
+    );
+  }
+}
+
+/// Back-compat wrapper for the login page backdrop.
+class FreeVpnWorldMap extends StatelessWidget {
   const FreeVpnWorldMap({
     super.key,
     required this.countryCode,
@@ -17,284 +71,263 @@ class FreeVpnWorldMap extends StatefulWidget {
   final bool active;
 
   @override
-  State<FreeVpnWorldMap> createState() => _FreeVpnWorldMapState();
-}
-
-class _FreeVpnWorldMapState extends State<FreeVpnWorldMap>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.active) {
-      _pulse.repeat();
-    }
-  }
-
-  @override
-  void didUpdateWidget(FreeVpnWorldMap oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !_pulse.isAnimating) {
-      _pulse.repeat();
-    } else if (!widget.active && _pulse.isAnimating) {
-      _pulse.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (context, _) => CustomPaint(
-        painter: _WorldMapPainter(
-          countryCode: widget.countryCode,
-          active: widget.active,
-          pulse: _pulse.value,
+    return Center(
+      child: Opacity(
+        opacity: 0.55,
+        child: FreeVpnGlobe(
+          countryCodes: {countryCode},
+          selectedCode: countryCode,
+          active: active,
+          size: 320,
         ),
-        size: Size.infinite,
       ),
     );
   }
 }
 
-/// Approximate map positions (x: 0..1 west to east, y: 0..1 north
-/// to south) for the countries our nodes usually sit in.
-const _countryPositions = <String, Offset>{
-  'US': Offset(0.20, 0.34),
-  'CA': Offset(0.20, 0.22),
-  'MX': Offset(0.17, 0.45),
-  'BR': Offset(0.33, 0.68),
-  'AR': Offset(0.30, 0.84),
-  'GB': Offset(0.465, 0.26),
-  'IE': Offset(0.45, 0.27),
-  'NL': Offset(0.49, 0.28),
-  'DE': Offset(0.505, 0.29),
-  'FR': Offset(0.48, 0.33),
-  'ES': Offset(0.465, 0.37),
-  'IT': Offset(0.515, 0.37),
-  'CH': Offset(0.50, 0.34),
-  'SE': Offset(0.52, 0.20),
-  'FI': Offset(0.545, 0.19),
-  'PL': Offset(0.53, 0.29),
-  'TR': Offset(0.57, 0.38),
-  'AE': Offset(0.615, 0.46),
-  'IN': Offset(0.68, 0.47),
-  'SG': Offset(0.755, 0.60),
-  'HK': Offset(0.79, 0.48),
-  'TW': Offset(0.805, 0.48),
-  'CN': Offset(0.775, 0.40),
-  'JP': Offset(0.845, 0.38),
-  'KR': Offset(0.825, 0.40),
-  'AU': Offset(0.845, 0.78),
-  'NZ': Offset(0.93, 0.88),
-  'ZA': Offset(0.535, 0.80),
-  'RU': Offset(0.70, 0.20),
+/// Approximate (latitude, longitude) for node countries.
+const _countryLatLon = <String, (double, double)>{
+  'US': (39, -98),
+  'CA': (56, -106),
+  'MX': (23, -102),
+  'BR': (-10, -52),
+  'AR': (-38, -63),
+  'GB': (54, -2),
+  'IE': (53, -8),
+  'NL': (52, 5),
+  'DE': (51, 10),
+  'FR': (47, 2),
+  'ES': (40, -4),
+  'IT': (43, 12),
+  'CH': (47, 8),
+  'SE': (62, 15),
+  'FI': (64, 26),
+  'PL': (52, 19),
+  'TR': (39, 35),
+  'AE': (24, 54),
+  'IN': (21, 78),
+  'SG': (1, 104),
+  'HK': (22, 114),
+  'TW': (24, 121),
+  'CN': (35, 105),
+  'JP': (37, 138),
+  'KR': (37, 128),
+  'AU': (-25, 134),
+  'NZ': (-42, 173),
+  'ZA': (-29, 25),
+  'RU': (60, 90),
 };
 
-/// Simplified continent outlines in the same normalised space.
-const _continents = <List<Offset>>[
-  // North America
-  [
-    Offset(0.03, 0.24),
-    Offset(0.08, 0.16),
-    Offset(0.16, 0.13),
-    Offset(0.24, 0.15),
-    Offset(0.29, 0.20),
-    Offset(0.30, 0.27),
-    Offset(0.27, 0.33),
-    Offset(0.26, 0.40),
-    Offset(0.22, 0.45),
-    Offset(0.19, 0.47),
-    Offset(0.16, 0.44),
-    Offset(0.13, 0.42),
-    Offset(0.10, 0.36),
-    Offset(0.06, 0.31),
-  ],
-  // South America
-  [
-    Offset(0.24, 0.52),
-    Offset(0.30, 0.52),
-    Offset(0.36, 0.58),
-    Offset(0.37, 0.66),
-    Offset(0.33, 0.78),
-    Offset(0.30, 0.90),
-    Offset(0.27, 0.90),
-    Offset(0.27, 0.74),
-    Offset(0.24, 0.62),
-  ],
-  // Europe
-  [
-    Offset(0.44, 0.30),
-    Offset(0.46, 0.22),
-    Offset(0.50, 0.16),
-    Offset(0.55, 0.15),
-    Offset(0.58, 0.20),
-    Offset(0.57, 0.28),
-    Offset(0.54, 0.34),
-    Offset(0.52, 0.40),
-    Offset(0.49, 0.38),
-    Offset(0.46, 0.40),
-    Offset(0.44, 0.36),
-  ],
-  // Africa
-  [
-    Offset(0.45, 0.44),
-    Offset(0.52, 0.42),
-    Offset(0.58, 0.45),
-    Offset(0.60, 0.52),
-    Offset(0.57, 0.66),
-    Offset(0.54, 0.80),
-    Offset(0.51, 0.82),
-    Offset(0.48, 0.68),
-    Offset(0.45, 0.56),
-  ],
-  // Asia
-  [
-    Offset(0.57, 0.22),
-    Offset(0.66, 0.14),
-    Offset(0.78, 0.13),
-    Offset(0.88, 0.18),
-    Offset(0.90, 0.26),
-    Offset(0.85, 0.34),
-    Offset(0.86, 0.42),
-    Offset(0.81, 0.50),
-    Offset(0.77, 0.58),
-    Offset(0.75, 0.64),
-    Offset(0.72, 0.56),
-    Offset(0.68, 0.54),
-    Offset(0.66, 0.46),
-    Offset(0.62, 0.44),
-    Offset(0.58, 0.38),
-    Offset(0.57, 0.30),
-  ],
-  // Australia
-  [
-    Offset(0.79, 0.72),
-    Offset(0.85, 0.69),
-    Offset(0.90, 0.74),
-    Offset(0.89, 0.83),
-    Offset(0.83, 0.86),
-    Offset(0.79, 0.80),
-  ],
-];
-
-final _landDots = <Offset>[
-  for (var y = 0.008; y < 1; y += 0.016)
-    for (var x = 0.008; x < 1; x += 0.016)
-      if (_continents.any((polygon) => _inside(Offset(x, y), polygon)))
-        Offset(x, y),
-];
-
-bool _inside(Offset point, List<Offset> polygon) {
-  var inside = false;
-  for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    final a = polygon[i];
-    final b = polygon[j];
-    if ((a.dy > point.dy) != (b.dy > point.dy) &&
-        point.dx < (b.dx - a.dx) * (point.dy - a.dy) / (b.dy - a.dy) + a.dx) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-class _WorldMapPainter extends CustomPainter {
-  const _WorldMapPainter({
-    required this.countryCode,
+class _GlobePainter extends CustomPainter {
+  const _GlobePainter({
+    required this.countryCodes,
+    required this.selectedCode,
     required this.active,
-    required this.pulse,
+    required this.phase,
   });
 
-  final String countryCode;
+  final Set<String> countryCodes;
+  final String selectedCode;
   final bool active;
-  final double pulse;
+  final double phase;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) {
       return;
     }
-    // Map band across the upper part of the page, wider than tall.
-    final mapWidth = size.width * 1.15;
-    final mapHeight = mapWidth * 0.52;
-    final origin = Offset(-size.width * 0.075, size.height * 0.02);
-    Offset project(Offset p) =>
-        origin + Offset(p.dx * mapWidth, p.dy * mapHeight);
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) * 0.40;
+    final baseAlpha = active ? 1.0 : 0.45;
+    final line = Paint()
+      ..color = FreeVpnPalette.accent.withValues(alpha: 0.16 * baseAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
 
-    final highlight = _countryPositions[countryCode];
-    final dotPaint = Paint()
-      ..color = FreeVpnPalette.accent.withValues(alpha: 0.16);
-    final nearPaint = Paint()
-      ..color = FreeVpnPalette.accent.withValues(alpha: active ? 0.55 : 0.3);
-    for (final point in _landDots) {
-      final near = highlight != null && (point - highlight).distance < 0.055;
-      canvas.drawCircle(
-        project(point),
-        near ? 2.4 : 1.7,
-        near ? nearPaint : dotPaint,
+    canvas.drawCircle(
+      center,
+      radius * 1.18,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            FreeVpnPalette.accent.withValues(alpha: 0.10 * baseAlpha),
+            const Color(0x00000000),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: radius * 1.18)),
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = const Color(0xFF07120D).withValues(alpha: 0.85),
+    );
+    canvas.drawCircle(center, radius, line);
+
+    final rot = phase * math.pi * 2 + 0.95;
+    for (final lat in [-60.0, -30.0, 0.0, 30.0, 60.0]) {
+      final rad = lat * math.pi / 180;
+      final y = center.dy - radius * math.sin(rad);
+      final rx = radius * math.cos(rad);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(center.dx, y),
+          width: rx * 2,
+          height: rx * 0.36,
+        ),
+        line,
       );
     }
-    if (highlight == null) {
-      return;
-    }
-    final center = project(highlight);
-    final color = active ? FreeVpnPalette.accent : FreeVpnPalette.mutedFillDeep;
-    for (final phase in [0.0, 0.5]) {
-      final t = (pulse + phase) % 1.0;
-      canvas.drawCircle(
-        center,
-        6 + t * 30,
+    for (var i = 0; i < 6; i++) {
+      final lon = rot + i * math.pi / 6;
+      final rx = radius * math.cos(lon).abs();
+      final front = math.cos(lon) > 0;
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: center,
+          width: math.max(rx * 2, 1),
+          height: radius * 2,
+        ),
         Paint()
-          ..color = color.withValues(alpha: (1 - t) * (active ? 0.35 : 0.18))
+          ..color = FreeVpnPalette.accent.withValues(
+            alpha: (front ? 0.20 : 0.07) * baseAlpha,
+          )
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+          ..strokeWidth = 1,
       );
     }
-    canvas.drawCircle(
-      center,
-      11,
-      Paint()..color = color.withValues(alpha: 0.22),
-    );
-    canvas.drawCircle(center, 5, Paint()..color = color);
-    canvas.drawCircle(
-      center,
-      5,
-      Paint()
-        ..color = const Color(0xFFFFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    // Faint arc sweeping east from the highlighted country.
-    final arc = Path()
-      ..moveTo(center.dx, center.dy)
-      ..quadraticBezierTo(
-        center.dx + mapWidth * 0.16,
-        center.dy - mapHeight * 0.30,
-        math.min(size.width - 24, center.dx + mapWidth * 0.34),
-        center.dy - mapHeight * 0.05,
+
+    _orbitRing(canvas, center, radius, baseAlpha);
+
+    final points = <String, Offset>{};
+    for (final code in countryCodes) {
+      final point = _project(code, center, radius, rot);
+      if (point != null) {
+        points[code] = point;
+      }
+    }
+    final selected = points[selectedCode];
+    if (selected != null) {
+      for (final entry in points.entries) {
+        if (entry.key == selectedCode) {
+          continue;
+        }
+        final mid = Offset(
+          (entry.value.dx + selected.dx) / 2,
+          math.min(entry.value.dy, selected.dy) - radius * 0.34,
+        );
+        final arc = Path()
+          ..moveTo(entry.value.dx, entry.value.dy)
+          ..quadraticBezierTo(mid.dx, mid.dy, selected.dx, selected.dy);
+        canvas.drawPath(
+          arc,
+          Paint()
+            ..color = FreeVpnPalette.accent.withValues(alpha: 0.38 * baseAlpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      }
+    }
+    for (final entry in points.entries) {
+      final isSelected = entry.key == selectedCode;
+      final pulse = active ? 0.5 + 0.5 * math.sin(phase * math.pi * 16) : 0.0;
+      canvas.drawCircle(
+        entry.value,
+        (isSelected ? 13 : 8) + pulse * 4,
+        Paint()
+          ..color = FreeVpnPalette.accent.withValues(
+            alpha: (isSelected ? 0.24 : 0.14) * baseAlpha,
+          ),
       );
-    canvas.drawPath(
-      arc,
-      Paint()
-        ..color = color.withValues(alpha: active ? 0.35 : 0.16)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
+      canvas.drawCircle(
+        entry.value,
+        isSelected ? 4.6 : 3.2,
+        Paint()
+          ..color = FreeVpnPalette.accentLight.withValues(alpha: baseAlpha),
+      );
+    }
+    if (selected != null && active) {
+      final t = (phase * 12) % 1.0;
+      canvas.drawCircle(
+        selected,
+        8 + t * 22,
+        Paint()
+          ..color = FreeVpnPalette.accent.withValues(alpha: (1 - t) * 0.4)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
+  }
+
+  Offset? _project(String code, Offset center, double radius, double rot) {
+    final latLon = _countryLatLon[code];
+    if (latLon == null) {
+      return null;
+    }
+    final lat = latLon.$1 * math.pi / 180;
+    final lon = latLon.$2 * math.pi / 180 + rot;
+    final x = math.cos(lat) * math.sin(lon);
+    final z = math.cos(lat) * math.cos(lon);
+    if (z < -0.08) {
+      return null;
+    }
+    final y = math.sin(lat);
+    return Offset(center.dx + x * radius, center.dy - y * radius);
+  }
+
+  void _orbitRing(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double baseAlpha,
+  ) {
+    final rect = Rect.fromCenter(
+      center: center,
+      width: radius * 2.7,
+      height: radius * 0.62,
     );
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(-0.32);
+    canvas.translate(-center.dx, -center.dy);
+    final paint = Paint()
+      ..color = FreeVpnPalette.accent.withValues(alpha: 0.20 * baseAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1;
+    const dashes = 42;
+    for (var i = 0; i < dashes; i++) {
+      if (i.isOdd) {
+        continue;
+      }
+      canvas.drawArc(
+        rect,
+        i / dashes * math.pi * 2,
+        math.pi * 2 / dashes * 0.72,
+        false,
+        paint,
+      );
+    }
+    for (var i = 0; i < 5; i++) {
+      final angle = phase * math.pi * 2 + i * 0.16;
+      final point = Offset(
+        center.dx + math.cos(angle) * rect.width / 2,
+        center.dy + math.sin(angle) * rect.height / 2,
+      );
+      canvas.drawCircle(
+        point,
+        2.6 - i * 0.35,
+        Paint()
+          ..color = FreeVpnPalette.accentLight.withValues(
+            alpha: (0.9 - i * 0.16) * baseAlpha,
+          ),
+      );
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_WorldMapPainter oldDelegate) =>
-      oldDelegate.countryCode != countryCode ||
+  bool shouldRepaint(_GlobePainter oldDelegate) =>
+      oldDelegate.phase != phase ||
       oldDelegate.active != active ||
-      oldDelegate.pulse != pulse;
+      oldDelegate.selectedCode != selectedCode ||
+      oldDelegate.countryCodes != countryCodes;
 }

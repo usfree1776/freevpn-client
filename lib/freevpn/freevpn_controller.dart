@@ -14,6 +14,7 @@ import 'battery_prompt.dart';
 import 'boot_auto_connect.dart';
 import 'device_fingerprint.dart';
 import 'device_reporter.dart';
+import 'node_meta.dart';
 import 'tcp_ping.dart';
 import 'traffic_reporter.dart';
 
@@ -21,6 +22,8 @@ const freeVpnProxyGroup = 'PROXY';
 
 const _selectionModeKey = 'freevpn_selection_mode';
 const _manualNodeKey = 'freevpn_manual_node';
+const _poolModeKey = 'freevpn_pool_mode';
+const freeVpnFavoritesKey = 'freevpn_favorite_nodes';
 
 /// The manual node to keep, or null for auto selection (TCP-ping all
 /// concrete nodes on connect and take the fastest). The legacy smart
@@ -60,6 +63,8 @@ class FreeVpnState {
     this.selectionMode = FreeVpnSelectionMode.auto,
     this.manualNode,
     this.bootAutoConnect = false,
+    this.poolMode = FreeVpnPoolMode.smart,
+    this.favorites = const {},
   });
 
   final FreeVpnAuthStatus status;
@@ -92,6 +97,8 @@ class FreeVpnState {
 
   /// Android: connect automatically after boot. Default off.
   final bool bootAutoConnect;
+  final FreeVpnPoolMode poolMode;
+  final Set<String> favorites;
 
   bool get isLoggedIn => status == FreeVpnAuthStatus.loggedIn;
   bool get isPremium => user?.isPremium ?? config?.isPremium ?? false;
@@ -118,6 +125,8 @@ class FreeVpnState {
     String? manualNode,
     bool clearManualNode = false,
     bool? bootAutoConnect,
+    FreeVpnPoolMode? poolMode,
+    Set<String>? favorites,
   }) {
     return FreeVpnState(
       status: status ?? this.status,
@@ -137,6 +146,8 @@ class FreeVpnState {
       selectionMode: selectionMode ?? this.selectionMode,
       manualNode: clearManualNode ? null : manualNode ?? this.manualNode,
       bootAutoConnect: bootAutoConnect ?? this.bootAutoConnect,
+      poolMode: poolMode ?? this.poolMode,
+      favorites: favorites ?? this.favorites,
     );
   }
 }
@@ -218,8 +229,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
     // Desktop must run the TUN, not just the system proxy: UDP/WebRTC,
     // DNS and IPv6 bypass a TCP system proxy entirely and leak. The
     // setup flow asks for admin authorization when the core starts.
-    if (system.isDesktop &&
-        !ref.read(patchClashConfigProvider).tun.enable) {
+    if (system.isDesktop && !ref.read(patchClashConfigProvider).tun.enable) {
       ref
           .read(patchClashConfigProvider.notifier)
           .update((state) => state.copyWith.tun(enable: true));
@@ -788,14 +798,15 @@ class FreeVpnController extends Notifier<FreeVpnState>
     try {
       final prefs = await SharedPreferences.getInstance();
       final mode = prefs.getString(_selectionModeKey);
-      if (mode == null) {
-        return;
-      }
       state = state.copyWith(
+        poolMode: FreeVpnPoolModeLabel.fromStorage(
+          prefs.getString(_poolModeKey),
+        ),
+        favorites: (prefs.getStringList(freeVpnFavoritesKey) ?? []).toSet(),
         selectionMode: mode == 'manual'
             ? FreeVpnSelectionMode.manual
             : FreeVpnSelectionMode.auto,
-        manualNode: prefs.getString(_manualNodeKey),
+        manualNode: mode == null ? null : prefs.getString(_manualNodeKey),
       );
     } catch (_) {}
   }
@@ -856,6 +867,84 @@ class FreeVpnController extends Notifier<FreeVpnState>
       for (final node in state.config?.nodes ?? const <FreeVpnNodeInfo>[])
         if (node.name != freeVpnLegacySmartGroup) node.name,
     ];
+  }
+
+  List<FreeVpnNodeEntry> nodeEntries() {
+    return freeVpnNodeEntries(
+      profileMembers: _concreteMembers(),
+      configNodes: state.config?.nodes ?? const [],
+      isPremiumUser: state.isPremium,
+    );
+  }
+
+  Set<String> _poolCandidateNames() {
+    final result = freeVpnPoolCandidates(
+      entries: nodeEntries(),
+      mode: state.poolMode,
+      favorites: state.favorites,
+      isPremiumUser: state.isPremium,
+    );
+    return result.names.toSet();
+  }
+
+  Future<void> setPoolMode(FreeVpnPoolMode mode) async {
+    if (mode == state.poolMode &&
+        state.selectionMode == FreeVpnSelectionMode.auto) {
+      return;
+    }
+    state = state.copyWith(poolMode: mode);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_poolModeKey, mode.storageValue);
+    } catch (_) {}
+    await _saveSelection(FreeVpnSelectionMode.auto, null);
+    if (ref.read(isStartProvider) && !state.busy) {
+      final ranked = await _pingRankedNodes(only: _poolCandidateNames());
+      for (final next in ranked) {
+        if (await _applySelection(next)) {
+          state = state.copyWith(autoNode: next);
+          unawaited(pingNode(next));
+          return;
+        }
+      }
+    }
+  }
+
+  Future<void> toggleFavorite(String name) async {
+    final next = {...state.favorites};
+    if (!next.remove(name)) {
+      next.add(name);
+    }
+    state = state.copyWith(favorites: next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(freeVpnFavoritesKey, next.toList());
+    } catch (_) {}
+  }
+
+  /// Tap a country card: ping that country's usable nodes, connect
+  /// (or switch to) the fastest; it becomes the manual pick so a
+  /// reconnect stays in that country.
+  Future<void> connectCountry(String countryCode) async {
+    if (state.busy) {
+      return;
+    }
+    final names = {
+      for (final entry in nodeEntries())
+        if (!entry.locked && entry.country.code == countryCode) entry.name,
+    };
+    if (names.isEmpty) {
+      return;
+    }
+    state = state.copyWith(busy: true, clearMessage: true);
+    String? picked;
+    try {
+      final ranked = await _pingRankedNodes(only: names);
+      picked = ranked.firstOrNull ?? names.first;
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+    await selectNode(picked);
   }
 
   /// The manual node to respect, or null for auto selection. First
@@ -1008,12 +1097,14 @@ class FreeVpnController extends Notifier<FreeVpnState>
   /// core selection.
   Future<List<String>> _pingRankedNodes({
     Set<String> exclude = const {},
+    Set<String>? only,
   }) async {
     try {
       final targets = [
         for (final target in await loadPingTargets())
           if (target.name != freeVpnLegacySmartGroup &&
-              !exclude.contains(target.name))
+              !exclude.contains(target.name) &&
+              (only == null || only.contains(target.name)))
             target,
       ];
       if (targets.isEmpty) {
@@ -1108,9 +1199,13 @@ class FreeVpnController extends Notifier<FreeVpnState>
       target = manual;
       await pingNode(manual);
     } else {
-      ranked = await _pingRankedNodes(exclude: exclude);
+      final pool = _poolCandidateNames();
+      ranked = await _pingRankedNodes(exclude: exclude, only: pool);
       target =
           ranked.firstOrNull ??
+          concrete
+              .where((name) => pool.contains(name) && !exclude.contains(name))
+              .firstOrNull ??
           concrete.where((name) => !exclude.contains(name)).firstOrNull ??
           concrete.firstOrNull;
     }
@@ -1185,7 +1280,7 @@ class FreeVpnController extends Notifier<FreeVpnState>
         await connect();
         return;
       }
-      final ranked = await _pingRankedNodes();
+      final ranked = await _pingRankedNodes(only: _poolCandidateNames());
       for (final next in ranked) {
         if (await _applySelection(next)) {
           state = state.copyWith(autoNode: next);
@@ -1299,6 +1394,8 @@ class FreeVpnController extends Notifier<FreeVpnState>
         selectionMode: state.selectionMode,
         manualNode: state.manualNode,
         bootAutoConnect: state.bootAutoConnect,
+        poolMode: state.poolMode,
+        favorites: state.favorites,
       );
     }
   }
