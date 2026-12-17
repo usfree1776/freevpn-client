@@ -315,7 +315,7 @@ class FreeVpnCountryCards extends ConsumerWidget {
         ? ''
         : freeVpnCountryOf(currentNode!).code;
     return SizedBox(
-      height: 142,
+      height: 134,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: groups.length,
@@ -331,7 +331,7 @@ class FreeVpnCountryCards extends ConsumerWidget {
               : measured.reduce((a, b) => a < b ? a : b);
           final selected = country.code == currentCode;
           return SizedBox(
-            width: 168,
+            width: 176,
             child: FreeVpnCard(
               selected: selected,
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -349,24 +349,28 @@ class FreeVpnCountryCards extends ConsumerWidget {
                     children: [
                       FreeVpnMiniWorldMap(
                         country: country,
-                        width: 52,
+                        width: 44,
                         selected: selected,
                       ),
                       Expanded(
-                        child: Text(
-                          country.name,
+                        child: Text.rich(
+                          TextSpan(
+                            text: country.name,
+                            children: [
+                              TextSpan(
+                                text: ' ${country.code}',
+                                style: AppTextStyle.footnote
+                                    .of(context, emphasized: true)
+                                    .copyWith(color: FreeVpnPalette.accent),
+                              ),
+                            ],
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyle.headline
                               .of(context, emphasized: true)
                               .copyWith(color: FreeVpnPalette.ink),
                         ),
-                      ),
-                      Text(
-                        country.code,
-                        style: AppTextStyle.footnote
-                            .of(context, emphasized: true)
-                            .copyWith(color: FreeVpnPalette.accent),
                       ),
                     ],
                   ),
@@ -469,7 +473,7 @@ class FreeVpnCountryChips extends ConsumerWidget {
                 children: [
                   FreeVpnMiniWorldMap(
                     country: country,
-                    width: 40,
+                    width: 34,
                     selected: selected,
                   ),
                   EmojiText(

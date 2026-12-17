@@ -243,9 +243,20 @@ class FreeVpnPageBody extends StatelessWidget {
     this.footer,
     this.background,
     this.compact = false,
-  });
+  }) : slivers = null;
+
+  /// Lazy variant for long lists: slivers build only what is on
+  /// screen instead of every row up front.
+  const FreeVpnPageBody.slivers({
+    super.key,
+    required List<Widget> this.slivers,
+    this.footer,
+    this.background,
+    this.compact = false,
+  }) : children = const [];
 
   final List<Widget> children;
+  final List<Widget>? slivers;
   final Widget? footer;
 
   /// Painted behind the scroll content (home world map).
@@ -260,30 +271,55 @@ class FreeVpnPageBody extends StatelessWidget {
     final topPadding = context.contentTopPadding;
     final bottomPadding =
         (compact ? 10.0 : 40.0) + (footer == null ? context.bottomInset : 0);
-    Widget scroll = LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, topPadding, 16, bottomPadding),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: constraints.maxWidth > 900 ? 1080 : 560,
-              minHeight: math.max(
-                0.0,
-                constraints.maxHeight - topPadding - bottomPadding,
+    final slivers = this.slivers;
+    Widget scroll = slivers != null
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = constraints.maxWidth > 900 ? 1080.0 : 560.0;
+              final hPad = math.max(
+                16.0,
+                (constraints.maxWidth - maxWidth) / 2,
+              );
+              return CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      topPadding,
+                      hPad,
+                      bottomPadding,
+                    ),
+                    sliver: SliverMainAxisGroup(slivers: slivers),
+                  ),
+                ],
+              );
+            },
+          )
+        : LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(16, topPadding, 16, bottomPadding),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth > 900 ? 1080 : 560,
+                    minHeight: math.max(
+                      0.0,
+                      constraints.maxHeight - topPadding - bottomPadding,
+                    ),
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: compact ? 8 : 12,
+                      children: children,
+                    ),
+                  ),
+                ),
               ),
             ),
-            child: IntrinsicHeight(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: compact ? 8 : 12,
-                children: children,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+          );
     final background = this.background;
     scroll = Stack(
       children: [
@@ -538,22 +574,13 @@ class FreeVpnGradientButton extends StatelessWidget {
   }
 }
 
-/// Near-black green-tinted backdrop with a faint mint vignette at
-/// the top; opaque so the device wallpaper never shows through.
+/// Flat near-black green backdrop; opaque so the device wallpaper
+/// (and any tinted window background) never shows through.
 class _FreeVpnBackdrop extends StatelessWidget {
   const _FreeVpnBackdrop();
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -0.85),
-          radius: 1.15,
-          colors: [Color(0xFF0A1712), FreeVpnPalette.bg],
-          stops: [0, 0.72],
-        ),
-      ),
-    );
+    return const ColoredBox(color: FreeVpnPalette.bg);
   }
 }

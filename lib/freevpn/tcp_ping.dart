@@ -216,14 +216,16 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
     return ms;
   }
 
-  /// Pings every target with bounded concurrency, publishing each result as
-  /// it lands. Targets not started before [deadline] are left out of the
-  /// returned map; a newer run for the same node supersedes this one.
+  /// Pings every target with bounded concurrency. Results are published
+  /// to state in batches (at most one update per 250 ms) so a 99-node
+  /// sweep does not rebuild every listening row per landed result.
+  /// Targets not started before [deadline] are left out of the returned
+  /// map; a newer run for the same node supersedes this one.
   Future<Map<String, int?>> pingAll(
     List<TcpPingTarget> targets, {
     Duration timeout = const Duration(milliseconds: 2500),
     Duration? deadline,
-    int concurrency = 8,
+    int concurrency = 6,
   }) async {
     final epoch = _epoch;
     final tokens = {
@@ -238,6 +240,28 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
       testing: {...state.testing, for (final target in targets) target.name},
       isTesting: true,
     );
+    final pending = <String, int?>{};
+    Timer? flushTimer;
+    void flush() {
+      flushTimer?.cancel();
+      flushTimer = null;
+      if (pending.isEmpty || epoch != _epoch) {
+        pending.clear();
+        return;
+      }
+      final landed = Map<String, int?>.of(pending);
+      pending.clear();
+      final now = DateTime.now();
+      state = state.copyWith(
+        results: {...state.results, ...landed},
+        updatedAt: {
+          ...state.updatedAt,
+          for (final name in landed.keys) name: now,
+        },
+        testing: {...state.testing}..removeAll(landed.keys),
+      );
+    }
+
     final startedAt = DateTime.now();
     var nextIndex = 0;
     Future<void> worker() async {
@@ -250,17 +274,15 @@ class TcpPingNotifier extends Notifier<TcpPingState> {
         final ms = await tcpPingMs(target, timeout: timeout);
         results[target.name] = ms;
         if (_isCurrent(target.name, tokens[target.name]!, epoch)) {
-          state = state.copyWith(
-            results: {...state.results, target.name: ms},
-            updatedAt: {...state.updatedAt, target.name: DateTime.now()},
-            testing: {...state.testing}..remove(target.name),
-          );
+          pending[target.name] = ms;
+          flushTimer ??= Timer(const Duration(milliseconds: 250), flush);
         }
       }
     }
 
     final workers = min(concurrency, targets.length);
     await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+    flush();
     if (epoch == _epoch) {
       final testing = {
         for (final name in state.testing)

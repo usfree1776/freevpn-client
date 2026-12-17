@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_clash/freevpn/tcp_ping.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -110,5 +111,28 @@ proxies:
       await tcpPingMs(unreachable, timeout: const Duration(milliseconds: 500)),
       isNull,
     );
+  });
+
+  test('pingAll batches state updates instead of one per result', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    var updates = 0;
+    container.listen(tcpPingProvider, (previous, next) => updates++);
+    final targets = [
+      for (var i = 0; i < 24; i++)
+        TcpPingTarget(name: 'n$i', server: '127.0.0.1', port: server.port),
+    ];
+    final results = await container
+        .read(tcpPingProvider.notifier)
+        .pingAll(targets);
+    expect(results, hasLength(24));
+    expect(results.values.every((ms) => ms != null), isTrue);
+    final state = container.read(tcpPingProvider);
+    expect(state.results, hasLength(24));
+    expect(state.isTesting, isFalse);
+    // Start + batched flushes + finish, far below one update per node.
+    expect(updates, lessThan(10));
   });
 }

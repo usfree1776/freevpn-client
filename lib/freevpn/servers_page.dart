@@ -32,6 +32,12 @@ class _FreeVpnServersPageState extends ConsumerState<FreeVpnServersPage> {
   _Filter _filter = _Filter.all;
   String _query = '';
 
+  /// Delay snapshot used only for ordering. Refreshed when a sweep
+  /// finishes, so rows do not reshuffle under the finger mid-test;
+  /// live values reach each row through its own subscription.
+  Map<String, int?> _sortDelays = const {};
+  bool _sortDelaysReady = false;
+
   @override
   void initState() {
     super.initState();
@@ -100,7 +106,23 @@ class _FreeVpnServersPageState extends ConsumerState<FreeVpnServersPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(freeVpnControllerProvider);
-    final ping = ref.watch(tcpPingProvider);
+    // Only the testing flag at page level: each row subscribes to its
+    // own delay, so a landed result rebuilds one row, not the page.
+    final isTesting = ref.watch(
+      tcpPingProvider.select((ping) => ping.isTesting),
+    );
+    if (!_sortDelaysReady) {
+      _sortDelaysReady = true;
+      _sortDelays = ref.read(tcpPingProvider).results;
+    }
+    ref.listen(tcpPingProvider.select((ping) => ping.isTesting), (
+      previous,
+      next,
+    ) {
+      if (previous == true && next == false && mounted) {
+        setState(() => _sortDelays = ref.read(tcpPingProvider).results);
+      }
+    });
     final entries = _entries(state);
     final current = _currentNode(state);
     final favorites = state.favorites;
@@ -126,132 +148,178 @@ class _FreeVpnServersPageState extends ConsumerState<FreeVpnServersPage> {
                     e.country.code.toLowerCase() == query,
               )
               .toList();
-    final groups = freeVpnGroupByCountry(visible, ping.results);
+    final groups = freeVpnGroupByCountry(visible, _sortDelays);
     final autoMode = state.selectionMode == FreeVpnSelectionMode.auto;
     final controller = ref.read(freeVpnControllerProvider.notifier);
+    final showHeaderCards = query.isEmpty && _filter == _Filter.all;
+
+    // Flattened header/row items for the lazy sliver list.
+    final items = <Object>[
+      for (final (country, nodes) in groups) ...[
+        _CountryHeader(country, nodes.length),
+        ...nodes,
+      ],
+    ];
 
     return Scaffold(
       backgroundColor: FreeVpnPalette.bg,
       title: '选择节点',
-      body: FreeVpnPageBody(
-        children: [
-          Text(
-            '共 ${entries.length} 条线路 · 点按即连，星星收藏常用线路',
-            style: AppTextStyle.footnote
-                .of(context)
-                .copyWith(color: FreeVpnPalette.inkMuted),
-          ),
-          FreeVpnCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Row(
-              spacing: 8,
+      body: FreeVpnPageBody.slivers(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
-                const GlyphIcon(
-                  AppGlyphs.search,
-                  size: 19,
-                  color: FreeVpnPalette.inkMuted,
+                // Clearance so the filter chips never sit under the
+                // translucent title bar.
+                const SizedBox(height: 6),
+                Text(
+                  '共 ${entries.length} 条线路 · 点按即连，星星收藏常用线路',
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(color: FreeVpnPalette.inkMuted),
                 ),
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      hintText: '搜国家或线路',
-                      border: NoInputBorder(),
-                      enabledBorder: NoInputBorder(),
-                      focusedBorder: NoInputBorder(),
-                    ),
-                    onChanged: (value) => setState(() => _query = value),
+                FreeVpnCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      const GlyphIcon(
+                        AppGlyphs.search,
+                        size: 19,
+                        color: FreeVpnPalette.inkMuted,
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            hintText: '搜国家或线路',
+                            border: NoInputBorder(),
+                            enabledBorder: NoInputBorder(),
+                            focusedBorder: NoInputBorder(),
+                          ),
+                          onChanged: (value) => setState(() => _query = value),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                FreeVpnSegmented<_Filter>(
+                  solidSelected: true,
+                  segments: [
+                    (_Filter.all, '全部 ${entries.length}'),
+                    (_Filter.free, '免费 ${freeEntries.length}'),
+                    (_Filter.premium, '会员 ${premiumEntries.length}'),
+                    (_Filter.favorites, '收藏 ${favoriteEntries.length}'),
+                  ],
+                  value: _filter,
+                  onChanged: (filter) => setState(() => _filter = filter),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  spacing: 10,
+                  children: [
+                    _DarkActionButton(
+                      glyph: AppGlyphs.bolt,
+                      label: isTesting ? '测速中…' : '测速',
+                      onPressed: isTesting
+                          ? null
+                          : () => unawaited(controller.pingAllNodes()),
+                    ),
+                    const FreeVpnRefreshNodesButton(),
+                  ],
+                ),
+                if (showHeaderCards) ...[
+                  _AutoCard(
+                    autoMode: autoMode,
+                    poolLabel: state.poolMode.label,
+                    onTap: () => unawaited(
+                      controller.selectNode(freeVpnLegacySmartGroup),
+                    ),
+                  ),
+                  const FreeVpnSectionTitle('按国家连接'),
+                  FreeVpnCountryCards(entries: entries, currentNode: current),
+                ],
+                const SizedBox(height: 2),
               ],
             ),
           ),
-          FreeVpnSegmented<_Filter>(
-            solidSelected: true,
-            segments: [
-              (_Filter.all, '全部 ${entries.length}'),
-              (_Filter.free, '免费 ${freeEntries.length}'),
-              (_Filter.premium, '会员 ${premiumEntries.length}'),
-              (_Filter.favorites, '收藏 ${favoriteEntries.length}'),
-            ],
-            value: _filter,
-            onChanged: (filter) => setState(() => _filter = filter),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            spacing: 10,
-            children: [
-              _DarkActionButton(
-                glyph: AppGlyphs.bolt,
-                label: ping.isTesting ? '测速中…' : '测速',
-                onPressed: ping.isTesting
-                    ? null
-                    : () => unawaited(controller.pingAllNodes()),
-              ),
-              const FreeVpnRefreshNodesButton(),
-            ],
-          ),
-          if (query.isEmpty && _filter == _Filter.all) ...[
-            _AutoCard(
-              autoMode: autoMode,
-              poolLabel: state.poolMode.label,
-              onTap: () =>
-                  unawaited(controller.selectNode(freeVpnLegacySmartGroup)),
-            ),
-            const FreeVpnSectionTitle('按国家连接'),
-            FreeVpnCountryCards(entries: entries, currentNode: current),
-          ],
           if (visible.isEmpty)
-            _EmptyState(
-              filter: _filter,
-              searching: query.isNotEmpty,
-              isPremium: state.isPremium,
+            SliverToBoxAdapter(
+              child: _EmptyState(
+                filter: _filter,
+                searching: query.isNotEmpty,
+                isPremium: state.isPremium,
+              ),
             )
           else
-            for (final (country, nodes) in groups) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    FreeVpnMiniWorldMap(country: country, width: 40),
-                    EmojiText(
-                      country.flag,
-                      style: const TextStyle(fontSize: 16, height: 1),
+            SliverVariedExtentList.builder(
+              itemCount: items.length,
+              itemExtentBuilder: (index, _) =>
+                  items[index] is _CountryHeader ? 38 : 64,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                if (item is _CountryHeader) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 8),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        FreeVpnMiniWorldMap(country: item.country, width: 36),
+                        EmojiText(
+                          item.country.flag,
+                          style: const TextStyle(fontSize: 16, height: 1),
+                        ),
+                        Flexible(
+                          child: Text(
+                            '${item.country.name} ${item.country.code}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.subheadline
+                                .of(context, emphasized: true)
+                                .copyWith(color: FreeVpnPalette.ink),
+                          ),
+                        ),
+                        Text(
+                          '${item.count} 条',
+                          style: AppTextStyle.footnote
+                              .of(context)
+                              .copyWith(color: FreeVpnPalette.inkMuted),
+                        ),
+                      ],
                     ),
-                    Text(
-                      '${country.name} ${country.code}',
-                      style: AppTextStyle.subheadline
-                          .of(context, emphasized: true)
-                          .copyWith(color: FreeVpnPalette.ink),
-                    ),
-                    Text(
-                      '${nodes.length} 条',
-                      style: AppTextStyle.footnote
-                          .of(context)
-                          .copyWith(color: FreeVpnPalette.inkMuted),
-                    ),
-                  ],
-                ),
-              ),
-              for (final entry in nodes)
-                _NodeRow(
-                  entry: entry,
-                  inUse: entry.name == current,
-                  starred: favorites.contains(entry.name),
-                  ms: ping.results[entry.name],
-                  tested: ping.results.containsKey(entry.name),
-                  testing: ping.testing.contains(entry.name),
-                  onTap: () => _select(entry),
-                  onStar: () =>
-                      unawaited(controller.toggleFavorite(entry.name)),
-                ),
-            ],
+                  );
+                }
+                final entry = item as FreeVpnNodeEntry;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _NodeRow(
+                    entry: entry,
+                    inUse: entry.name == current,
+                    starred: favorites.contains(entry.name),
+                    onTap: () => _select(entry),
+                    onStar: () =>
+                        unawaited(controller.toggleFavorite(entry.name)),
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
   }
+}
+
+class _CountryHeader {
+  const _CountryHeader(this.country, this.count);
+
+  final FreeVpnCountry country;
+  final int count;
 }
 
 class _DarkActionButton extends StatelessWidget {
@@ -378,14 +446,13 @@ class _AutoCard extends StatelessWidget {
   }
 }
 
-class _NodeRow extends StatelessWidget {
+/// One node row. Subscribes only to its own delay so a ping sweep
+/// rebuilds the rows that landed, never the whole list.
+class _NodeRow extends ConsumerWidget {
   const _NodeRow({
     required this.entry,
     required this.inUse,
     required this.starred,
-    required this.ms,
-    required this.tested,
-    required this.testing,
     required this.onTap,
     required this.onStar,
   });
@@ -393,14 +460,23 @@ class _NodeRow extends StatelessWidget {
   final FreeVpnNodeEntry entry;
   final bool inUse;
   final bool starred;
-  final int? ms;
-  final bool tested;
-  final bool testing;
   final VoidCallback onTap;
   final VoidCallback onStar;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ping = ref.watch(
+      tcpPingProvider.select(
+        (state) => (
+          ms: state.results[entry.name],
+          tested: state.results.containsKey(entry.name),
+          testing: state.testing.contains(entry.name),
+        ),
+      ),
+    );
+    final ms = ping.ms;
+    final tested = ping.tested;
+    final testing = ping.testing;
     final sub = entry.locked
         ? '${entry.country.name} · 会员专享'
         : inUse
@@ -408,14 +484,14 @@ class _NodeRow extends StatelessWidget {
         : '${entry.country.name} · ${entry.isPremium ? '会员线路' : '免费线路'}';
     return FreeVpnCard(
       selected: inUse,
-      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       onPressed: onTap,
       child: Row(
         spacing: 11,
         children: [
           FreeVpnMiniWorldMap(
             country: entry.country,
-            width: 54,
+            width: 44,
             selected: inUse,
           ),
           Expanded(
