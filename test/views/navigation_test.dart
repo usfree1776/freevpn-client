@@ -37,8 +37,8 @@ void main() {
       expect(labels, [
         PageLabel.dashboard,
         PageLabel.proxies,
-        PageLabel.premium,
-        PageLabel.settings,
+        PageLabel.speedTest,
+        PageLabel.tools,
       ]);
     }
   });

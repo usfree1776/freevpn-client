@@ -63,22 +63,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final label in ['连接', '线路', '套餐', '设置']) {
+    for (final label in ['首页', '服务器', '测速', '我的']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
-    // Home must show routing toggle, sparkline and traffic without
-    // scrolling on a tall phone.
-    for (final label in ['智能路由', '代理全局', '下载速度曲线', '流量', '开始连接']) {
+    for (final label in ['智能路由', '代理全局', '实时流量', '已选地点', '连接']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('86 ms'), findsWidgets);
-    await tester.tap(find.text('套餐').last);
+    await tester.tap(find.text('测速').last);
     await tester.pumpAndSettle();
-    expect(container.read(currentPageLabelProvider), PageLabel.premium);
-    await tester.tap(find.text('设置').last);
+    expect(container.read(currentPageLabelProvider), PageLabel.speedTest);
+    await tester.tap(find.text('我的').last);
     await tester.pumpAndSettle();
-    expect(container.read(currentPageLabelProvider), PageLabel.settings);
-    await tester.tap(find.text('连接').last);
+    expect(container.read(currentPageLabelProvider), PageLabel.tools);
+    await tester.tap(find.text('首页').last);
     await tester.pumpAndSettle();
     expect(container.read(currentPageLabelProvider), PageLabel.dashboard);
     expect(tester.takeException(), isNull);

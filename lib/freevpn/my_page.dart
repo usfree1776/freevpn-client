@@ -8,20 +8,23 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'backend_client.dart';
 import 'battery_prompt.dart';
 import 'boot_auto_connect.dart';
 import 'freevpn_controller.dart';
 import 'freevpn_theme.dart';
+import 'traffic_reporter.dart';
 
-class FreeVpnSettingsPage extends ConsumerStatefulWidget {
-  const FreeVpnSettingsPage({super.key});
+class FreeVpnMyPage extends ConsumerStatefulWidget {
+  const FreeVpnMyPage({super.key});
 
   @override
-  ConsumerState<FreeVpnSettingsPage> createState() =>
-      _FreeVpnSettingsPageState();
+  ConsumerState<FreeVpnMyPage> createState() => _FreeVpnMyPageState();
 }
 
-class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
+class _FreeVpnMyPageState extends ConsumerState<FreeVpnMyPage> {
+  final _codeController = TextEditingController();
+  String? _error;
   String? _version;
 
   @override
@@ -33,6 +36,12 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
     });
   }
 
+  @override
+  void dispose() {
+    _codeController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
@@ -40,6 +49,27 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
         setState(() => _version = info.version);
       }
     } catch (_) {}
+  }
+
+  Future<void> _redeem() async {
+    final code = _codeController.text.trim();
+    if (code.isEmpty) {
+      setState(() => _error = '请输入激活码');
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await ref.read(freeVpnControllerProvider.notifier).redeem(code);
+      _codeController.clear();
+    } on FreeVpnApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
   }
 
   Future<void> _setBootAutoConnect(bool enabled) async {
@@ -59,7 +89,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
         message: const TextSpan(
           text:
               '还差一步：系统还没有给本应用 VPN 授权，开机时无法自动连接。'
-              '请先回连接页手动连接成功一次，授权后开机自动连接才会生效。',
+              '请先回首页手动连接成功一次，授权后开机自动连接才会生效。',
         ),
         confirmText: '知道了',
       );
@@ -71,12 +101,28 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
     );
   }
 
+  String _formatDate(DateTime? value) {
+    if (value == null) {
+      return '-';
+    }
+    final local = value.toLocal();
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    return '${local.year}-$month-$day';
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(freeVpnControllerProvider);
     final controller = ref.read(freeVpnControllerProvider.notifier);
+    final session = ref.watch(totalTrafficProvider);
+    final cumulativeUp = state.traffic.totalUp + state.unreportedUp;
+    final cumulativeDown = state.traffic.totalDown + state.unreportedDown;
+    final todayUp = state.traffic.todayUp;
+    final todayDown = state.traffic.todayDown;
+    final error = _error ?? state.message;
     return Scaffold(
-      title: '设置',
+      title: '我的',
       body: FreeVpnPageBody(
         children: [
           FreeVpnCard(
@@ -85,16 +131,150 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12,
               children: [
-                const FreeVpnSectionTitle('账号'),
+                Row(
+                  spacing: 14,
+                  children: [
+                    DecoratedBox(
+                      decoration: ShapeDecoration(
+                        gradient: state.isPremium
+                            ? FreeVpnPalette.pinkGradient
+                            : FreeVpnPalette.accentGradient,
+                        shape: const CircleBorder(),
+                      ),
+                      child: SizedBox.square(
+                        dimension: 54,
+                        child: Center(
+                          child: GlyphIcon(
+                            state.isPremium
+                                ? freeVpnCrownGlyph
+                                : AppGlyphs.account,
+                            size: 29,
+                            color: const Color(0xFFFFFFFF),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 3,
+                        children: [
+                          Row(
+                            spacing: 8,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  state.isPremium ? '付费会员' : '免费用户',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyle.title3
+                                      .of(context, emphasized: true)
+                                      .copyWith(color: FreeVpnPalette.ink),
+                                ),
+                              ),
+                              FreeVpnPill(
+                                label: state.isPremium ? '会员' : '免费',
+                                fill: state.isPremium
+                                    ? FreeVpnPalette.pinkSoft
+                                    : FreeVpnPalette.mintSoft,
+                                foreground: state.isPremium
+                                    ? FreeVpnPalette.pinkDeep
+                                    : FreeVpnPalette.accentDeep,
+                              ),
+                            ],
+                          ),
+                          Text(
+                            state.isPremium
+                                ? '已是付费会员，感谢支持'
+                                : '永久免费使用，兑换激活码可升级会员',
+                            style: AppTextStyle.footnote
+                                .of(context)
+                                .copyWith(color: FreeVpnPalette.inkMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
                 FreeVpnInfoRow(
-                  label: '当前账号',
+                  label: '账号',
                   value: state.isGuest
                       ? '游客账号（免注册）'
                       : (state.user?.email ?? state.email ?? '-'),
                 ),
+                if (state.isPremium)
+                  FreeVpnInfoRow(
+                    label: '付费到期',
+                    value: _formatDate(state.user?.premiumUntil),
+                  ),
+              ],
+            ),
+          ),
+          FreeVpnCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                const FreeVpnSectionTitle('兑换激活码'),
+                TextField(
+                  controller: _codeController,
+                  autocorrect: false,
+                  decoration: const InputDecoration(hintText: '请输入激活码'),
+                ),
+                if (error != null && error.isNotEmpty)
+                  Text(
+                    error,
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: context.colorScheme.error),
+                  ),
+                FreeVpnGradientButton(
+                  label: state.busy ? '处理中…' : '立即兑换',
+                  pink: !state.isPremium,
+                  onPressed: state.busy ? null : () => unawaited(_redeem()),
+                ),
+                if (state.isGuest)
+                  Text(
+                    '提示：兑换的付费权益绑定当前游客账号，切换账号后不保留。',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: FreeVpnPalette.inkMuted),
+                  ),
+              ],
+            ),
+          ),
+          FreeVpnCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                const FreeVpnSectionTitle('流量统计'),
                 FreeVpnInfoRow(
-                  label: '会员档位',
-                  value: state.isPremium ? '付费会员' : '免费用户',
+                  label: '本次上传 / 下载',
+                  value:
+                      '${freeVpnFormatBytes(session.up)} / '
+                      '${freeVpnFormatBytes(session.down)}',
+                ),
+                FreeVpnInfoRow(
+                  label: '今日上传 / 下载',
+                  value:
+                      '${freeVpnFormatBytes(todayUp)} / '
+                      '${freeVpnFormatBytes(todayDown)}',
+                ),
+                const Divider(height: 1),
+                FreeVpnInfoRow(
+                  label: '累计上传',
+                  value: freeVpnFormatBytes(cumulativeUp),
+                ),
+                FreeVpnInfoRow(
+                  label: '累计下载',
+                  value: freeVpnFormatBytes(cumulativeDown),
+                ),
+                FreeVpnInfoRow(
+                  label: '累计合计',
+                  value: freeVpnFormatBytes(cumulativeUp + cumulativeDown),
                 ),
               ],
             ),
@@ -151,7 +331,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                   ),
                   const Divider(height: 1),
                 ],
-                _SettingsRow(
+                _MyRow(
                   label: '后台运行设置（防杀）',
                   onPressed: () => unawaited(
                     showFreeVpnBatteryGuide(
@@ -162,7 +342,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                   ),
                 ),
                 const Divider(height: 1),
-                _SettingsRow(
+                _MyRow(
                   label: '刷新配置',
                   onPressed: state.busy
                       ? null
@@ -170,7 +350,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
                 ),
                 if (state.isGuest) ...[
                   const Divider(height: 1),
-                  _SettingsRow(
+                  _MyRow(
                     label: '注册/登录正式账号',
                     onPressed: state.busy
                         ? null
@@ -193,7 +373,7 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _SettingsRow(
+                _MyRow(
                   label: '退出登录',
                   destructive: true,
                   showChevron: false,
@@ -215,8 +395,8 @@ class _FreeVpnSettingsPageState extends ConsumerState<FreeVpnSettingsPage> {
   }
 }
 
-class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({
+class _MyRow extends StatelessWidget {
+  const _MyRow({
     required this.label,
     required this.onPressed,
     this.destructive = false,
@@ -271,7 +451,7 @@ class _WebRtcNote extends StatelessWidget {
       children: [
         const DecoratedBox(
           decoration: ShapeDecoration(
-            color: FreeVpnPalette.cardDeep,
+            color: FreeVpnPalette.mintSoft,
             shape: CircleBorder(),
           ),
           child: SizedBox.square(

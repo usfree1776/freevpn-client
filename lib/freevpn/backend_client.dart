@@ -248,6 +248,16 @@ class FreeVpnClientConfig {
         : 'auto',
     'can_choose_node': canChooseNode,
     'ads': ads.map((ad) => ad.toJson()).toList(),
+    'nodes': [
+      for (final node in nodes)
+        {
+          'id': node.id,
+          'name': node.name,
+          'tier': node.tier,
+          'enabled': node.enabled,
+          'sort_order': node.sortOrder,
+        },
+    ],
     'node_count': nodeCount,
     'traffic': traffic.toJson(),
   };

@@ -560,6 +560,7 @@ enum PageLabel {
   dns,
   premium,
   settings,
+  speedTest,
 }
 
 enum RuleAction {

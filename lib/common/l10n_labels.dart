@@ -8,12 +8,13 @@ extension PageLabelL10n on PageLabel {
   String get label {
     final appLocalizations = currentAppLocalizations;
     return switch (this) {
-      PageLabel.dashboard => '连接',
-      PageLabel.proxies => '线路',
+      PageLabel.dashboard => '首页',
+      PageLabel.proxies => '服务器',
       PageLabel.profiles => appLocalizations.profiles,
       PageLabel.tools => '我的',
-      PageLabel.premium => '套餐',
+      PageLabel.premium => '会员',
       PageLabel.settings => '设置',
+      PageLabel.speedTest => '测速',
       PageLabel.logs => appLocalizations.logs,
       PageLabel.requests => appLocalizations.requests,
       PageLabel.resources => appLocalizations.resources,

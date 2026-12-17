@@ -4,17 +4,25 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+/// Icy-white / mint-teal palette with a sparing rose accent.
 abstract final class FreeVpnPalette {
-  static const cream = Color(0xFFF6F3E9);
-  static const card = Color(0xFFEDF5DF);
-  static const cardDeep = Color(0xFFCFE3B2);
-  static const accent = Color(0xFF57A83B);
-  static const accentDeep = Color(0xFF35701F);
-  static const accentLight = Color(0xFF8FD45F);
-  static const ink = Color(0xFF24301D);
-  static const inkMuted = Color(0xFF42543A);
-  static const mutedFill = Color(0xFF9DB48C);
-  static const mutedFillDeep = Color(0xFF74915F);
+  static const bg = Color(0xFFF4FAF8);
+  static const cream = bg;
+  static const card = Color(0xFFFFFFFF);
+  static const cardDeep = Color(0xFFE3F4EC);
+  static const mintSoft = Color(0xFFDFF3EA);
+  static const border = Color(0xFFCBE9DA);
+  static const accent = Color(0xFF12B981);
+  static const accentDeep = Color(0xFF0B7A55);
+  static const accentLight = Color(0xFF3ED3A3);
+  static const cyan = Color(0xFF0EA5C6);
+  static const pink = Color(0xFFF4537A);
+  static const pinkDeep = Color(0xFFD6335C);
+  static const pinkSoft = Color(0xFFFDE7EE);
+  static const ink = Color(0xFF12312A);
+  static const inkMuted = Color(0xFF4E6B62);
+  static const mutedFill = Color(0xFF9FC4B6);
+  static const mutedFillDeep = Color(0xFF6E9687);
 
   static const accentGradient = LinearGradient(
     begin: Alignment.topLeft,
@@ -27,6 +35,12 @@ abstract final class FreeVpnPalette {
     end: Alignment.bottomRight,
     colors: [mutedFill, mutedFillDeep],
   );
+
+  static const pinkGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFF7D9C), pink],
+  );
 }
 
 ColorScheme freeVpnColorScheme() {
@@ -34,37 +48,37 @@ ColorScheme freeVpnColorScheme() {
     brightness: Brightness.light,
     primary: FreeVpnPalette.accent,
     onPrimary: Color(0xFFFFFFFF),
-    primaryContainer: Color(0xFFD8EFC0),
-    onPrimaryContainer: Color(0xFF2C5A1B),
-    secondary: Color(0xFF5C7A38),
+    primaryContainer: Color(0xFFD8F3E7),
+    onPrimaryContainer: Color(0xFF075C3E),
+    secondary: Color(0xFF0B7A55),
     onSecondary: Color(0xFFFFFFFF),
-    secondaryContainer: Color(0xFFE4EED3),
-    onSecondaryContainer: Color(0xFF3E5226),
-    tertiary: Color(0xFFA8B56B),
+    secondaryContainer: Color(0xFFE0F2EA),
+    onSecondaryContainer: Color(0xFF14503C),
+    tertiary: FreeVpnPalette.pink,
     onTertiary: Color(0xFFFFFFFF),
-    tertiaryContainer: Color(0xFFEDF0D8),
-    onTertiaryContainer: Color(0xFF4A521F),
+    tertiaryContainer: FreeVpnPalette.pinkSoft,
+    onTertiaryContainer: Color(0xFF7A1030),
     error: Color(0xFFBA1A1A),
     onError: Color(0xFFFFFFFF),
     errorContainer: Color(0xFFF9DEDC),
     onErrorContainer: Color(0xFF410E0B),
-    surface: Color(0xFFFCFBF5),
+    surface: FreeVpnPalette.bg,
     onSurface: FreeVpnPalette.ink,
-    surfaceDim: Color(0xFFE9E6D6),
-    surfaceBright: FreeVpnPalette.card,
+    surfaceDim: Color(0xFFDDEBE4),
+    surfaceBright: Color(0xFFFFFFFF),
     surfaceContainerLowest: Color(0xFFFFFFFF),
-    surfaceContainerLow: Color(0xFFF1EFE2),
-    surfaceContainer: FreeVpnPalette.cream,
-    surfaceContainerHigh: Color(0xFFE3EFD2),
-    surfaceContainerHighest: FreeVpnPalette.cardDeep,
+    surfaceContainerLow: Color(0xFFEFF7F3),
+    surfaceContainer: FreeVpnPalette.bg,
+    surfaceContainerHigh: Color(0xFFE7F2ED),
+    surfaceContainerHighest: FreeVpnPalette.mintSoft,
     onSurfaceVariant: FreeVpnPalette.inkMuted,
-    outline: Color(0xFF7E9470),
-    outlineVariant: Color(0xFFB9CBA4),
-    shadow: Color(0xFF3A4A2E),
+    outline: Color(0xFF7FA99A),
+    outlineVariant: FreeVpnPalette.border,
+    shadow: Color(0xFF1D4A3C),
     scrim: FreeVpnPalette.ink,
-    inverseSurface: Color(0xFF2E3D26),
-    onInverseSurface: FreeVpnPalette.card,
-    inversePrimary: Color(0xFF9BD67A),
+    inverseSurface: Color(0xFF173B32),
+    onInverseSurface: Color(0xFFEAF6F1),
+    inversePrimary: Color(0xFF5EDDB2),
     surfaceTint: FreeVpnPalette.accent,
   );
 }
@@ -86,6 +100,23 @@ const freeVpnCrownGlyph = Glyph([
   ], closed: true),
 ]);
 
+/// Own shield mark: outline shield with a check inside.
+const freeVpnShieldGlyph = Glyph([
+  GlyphPolyline([
+    GlyphVertex(12, 3.2, 1),
+    GlyphVertex(18.4, 5.6, 1),
+    GlyphVertex(18.4, 11.4, 0.8),
+    GlyphVertex(12, 20.6, 1),
+    GlyphVertex(5.6, 11.4, 0.8),
+    GlyphVertex(5.6, 5.6, 1),
+  ], closed: true),
+  GlyphPolyline([
+    GlyphVertex(9.2, 11.8),
+    GlyphVertex(11.2, 13.8),
+    GlyphVertex(15, 9.6),
+  ]),
+]);
+
 String freeVpnFormatSpeed(num bytesPerSecond) {
   final value = bytesPerSecond.toDouble();
   if (value < 1024) {
@@ -100,6 +131,21 @@ String freeVpnFormatSpeed(num bytesPerSecond) {
   return '${(value / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB/s';
 }
 
+/// Bit-rate display for the throughput card and speed test.
+String freeVpnFormatBitRate(num bytesPerSecond) {
+  final bits = bytesPerSecond.toDouble() * 8;
+  if (bits < 1000) {
+    return '${bits.toStringAsFixed(0)} bps';
+  }
+  if (bits < 1000 * 1000) {
+    return '${(bits / 1000).toStringAsFixed(1)} Kbps';
+  }
+  if (bits < 1000 * 1000 * 1000) {
+    return '${(bits / (1000 * 1000)).toStringAsFixed(2)} Mbps';
+  }
+  return '${(bits / (1000 * 1000 * 1000)).toStringAsFixed(2)} Gbps';
+}
+
 String freeVpnFormatDuration(int? milliseconds) {
   final totalSeconds = milliseconds == null
       ? 0
@@ -111,8 +157,8 @@ String freeVpnFormatDuration(int? milliseconds) {
   return '${two(hours)}:${two(minutes)}:${two(seconds)}';
 }
 
-/// Delay colour bands shared by the home card and the node list:
-/// green fast, amber fair, orange slow, red timeout, muted unknown.
+/// Delay colour bands: green fast, amber fair, orange slow,
+/// red timeout, muted unknown.
 Color freeVpnDelayColor(int? ms, {bool tested = false}) {
   if (ms == null) {
     return tested ? const Color(0xFFB3261E) : FreeVpnPalette.inkMuted;
@@ -144,42 +190,74 @@ double freeVpnSmoothSpeed(double previous, double sample) {
   return previous * 0.45 + sample * 0.55;
 }
 
+/// White card, thin mint border, soft shadow.
 class FreeVpnCard extends StatelessWidget {
   const FreeVpnCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
     this.onPressed,
+    this.selected = false,
   });
 
   final Widget child;
   final EdgeInsets padding;
   final VoidCallback? onPressed;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      inert: onPressed == null,
-      radius: AppCorner.xxl,
-      padding: padding,
-      onPressed: onPressed,
-      child: child,
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: AppShape.xxl,
+        shadows: [
+          BoxShadow(
+            color: FreeVpnPalette.accentDeep.withValues(alpha: 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Card(
+        inert: onPressed == null,
+        radius: AppCorner.xxl,
+        fill: FreeVpnPalette.card,
+        shape: AppShape.xxl.copyWith(
+          side: BorderSide(
+            color: selected ? FreeVpnPalette.accent : FreeVpnPalette.border,
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        padding: padding,
+        onPressed: onPressed,
+        child: child,
+      ),
     );
   }
 }
 
+/// Scrollable page body, content centred with a max width so the
+/// Windows window shows the same composition as the phone.
 class FreeVpnPageBody extends StatelessWidget {
-  const FreeVpnPageBody({super.key, required this.children, this.footer});
+  const FreeVpnPageBody({
+    super.key,
+    required this.children,
+    this.footer,
+    this.background,
+  });
 
   final List<Widget> children;
   final Widget? footer;
+
+  /// Painted behind the scroll content (home world map).
+  final Widget? background;
 
   @override
   Widget build(BuildContext context) {
     final footer = this.footer;
     final topPadding = context.contentTopPadding;
     final bottomPadding = 40.0 + (footer == null ? context.bottomInset : 0);
-    final scroll = LayoutBuilder(
+    Widget scroll = LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(16, topPadding, 16, bottomPadding),
@@ -203,6 +281,15 @@ class FreeVpnPageBody extends StatelessWidget {
         ),
       ),
     );
+    final background = this.background;
+    if (background != null) {
+      scroll = Stack(
+        children: [
+          Positioned.fill(child: background),
+          Positioned.fill(child: scroll),
+        ],
+      );
+    }
     if (footer == null) {
       return scroll;
     }
@@ -279,21 +366,131 @@ class FreeVpnSectionTitle extends StatelessWidget {
   }
 }
 
+/// Small rounded label chip.
+class FreeVpnPill extends StatelessWidget {
+  const FreeVpnPill({
+    super.key,
+    required this.label,
+    this.fill = FreeVpnPalette.mintSoft,
+    this.foreground = FreeVpnPalette.accentDeep,
+    this.glyph,
+    this.onPressed,
+  });
+
+  final String label;
+  final Color fill;
+  final Color foreground;
+  final Glyph? glyph;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          if (glyph != null) GlyphIcon(glyph!, size: 15, color: foreground),
+          Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: AppTextStyle.footnote
+                .of(context, emphasized: true)
+                .copyWith(color: foreground),
+          ),
+        ],
+      ),
+    );
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: fill, shape: AppShape.full),
+      child: onPressed == null
+          ? content
+          : PressSurface(
+              fill: const Color(0x00000000),
+              shape: AppShape.full,
+              inkColor: foreground,
+              foreground: foreground,
+              onPressed: onPressed,
+              child: content,
+            ),
+    );
+  }
+}
+
+/// Shield logo + wordmark used in the home top bar and login page.
+class FreeVpnLogo extends StatelessWidget {
+  const FreeVpnLogo({super.key, this.size = 34, this.showName = true});
+
+  final double size;
+  final bool showName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 9,
+      children: [
+        DecoratedBox(
+          decoration: ShapeDecoration(
+            gradient: FreeVpnPalette.accentGradient,
+            shape: AppShape.all(size * 0.32),
+            shadows: [
+              BoxShadow(
+                color: FreeVpnPalette.accent.withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: SizedBox.square(
+            dimension: size,
+            child: Center(
+              child: GlyphIcon(
+                freeVpnShieldGlyph,
+                size: size * 0.62,
+                color: const Color(0xFFFFFFFF),
+              ),
+            ),
+          ),
+        ),
+        if (showName)
+          Text(
+            'FreeVPN',
+            maxLines: 1,
+            softWrap: false,
+            style: AppTextStyle.title3
+                .of(context, emphasized: true)
+                .copyWith(color: FreeVpnPalette.ink),
+          ),
+      ],
+    );
+  }
+}
+
 class FreeVpnGradientButton extends StatelessWidget {
   const FreeVpnGradientButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.height = 52,
+    this.pink = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final double height;
+  final bool pink;
 
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final gradient = !enabled
+        ? FreeVpnPalette.mutedGradient
+        : pink
+        ? FreeVpnPalette.pinkGradient
+        : FreeVpnPalette.accentGradient;
     return SizedBox(
       height: height,
       child: Stack(
@@ -301,14 +498,14 @@ class FreeVpnGradientButton extends StatelessWidget {
         children: [
           DecoratedBox(
             decoration: ShapeDecoration(
-              gradient: enabled
-                  ? FreeVpnPalette.accentGradient
-                  : FreeVpnPalette.mutedGradient,
+              gradient: gradient,
               shape: AppShape.full,
               shadows: enabled
                   ? [
                       BoxShadow(
-                        color: FreeVpnPalette.accent.withValues(alpha: 0.35),
+                        color:
+                            (pink ? FreeVpnPalette.pink : FreeVpnPalette.accent)
+                                .withValues(alpha: 0.35),
                         blurRadius: 16,
                         offset: const Offset(0, 6),
                       ),
@@ -325,6 +522,8 @@ class FreeVpnGradientButton extends StatelessWidget {
             child: Center(
               child: Text(
                 label,
+                maxLines: 1,
+                softWrap: false,
                 style: AppTextStyle.headline
                     .of(context, emphasized: true)
                     .copyWith(color: const Color(0xFFFFFFFF)),

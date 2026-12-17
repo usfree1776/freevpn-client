@@ -111,38 +111,44 @@ class _FreeVpnBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const ShapeDecoration(
-        color: Color(0xFFFCFBF5),
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppCorner.xxl),
-          ),
-        ),
-        shadows: [
-          BoxShadow(
-            color: Color(0x1A3A4A2E),
-            blurRadius: 18,
-            offset: Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-          child: Row(
-            spacing: 4,
-            children: [
-              for (final (index, item) in items.indexed)
-                Expanded(
-                  child: _FreeVpnNavItem(
-                    item: item,
-                    selected: index == selectedIndex,
-                    onTap: () => onSelected(index),
-                  ),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: FreeVpnPalette.card,
+                shape: AppShape.full.copyWith(
+                  side: const BorderSide(color: FreeVpnPalette.border),
                 ),
-            ],
+                shadows: [
+                  BoxShadow(
+                    color: FreeVpnPalette.accentDeep.withValues(alpha: 0.16),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Row(
+                  spacing: 4,
+                  children: [
+                    for (final (index, item) in items.indexed)
+                      Expanded(
+                        child: _FreeVpnNavItem(
+                          item: item,
+                          selected: index == selectedIndex,
+                          onTap: () => onSelected(index),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -176,7 +182,7 @@ class _FreeVpnNavItem extends StatelessWidget {
             const Positioned.fill(
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  gradient: FreeVpnPalette.accentGradient,
+                  gradient: FreeVpnPalette.pinkGradient,
                   shape: AppShape.full,
                 ),
               ),
